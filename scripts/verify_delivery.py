@@ -1,0 +1,150 @@
+#!/usr/bin/env python3
+"""Build and inspect a development delivery. No publishing, signing, or device access."""
+import argparse
+import hashlib
+import io
+import json
+import re
+import subprocess
+import tempfile
+import time
+import zipfile
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+VERSION = (ROOT / "wing-version.properties").read_text().strip().split("=", 1)[1]
+OUT = ROOT / "build/distributions"
+LOGS = ROOT / "build/reports/delivery"
+
+
+def fixture(path):
+    firebase = {
+        "project_info": {"project_id": "wing-ci-fixture", "project_number": "123456789"},
+        "client": [{"client_info": {"mobilesdk_app_id": "1:123456789:android:abcdef123456",
+                    "android_client_info": {"package_name": "com.xyzytest.testtesttest"}},
+                    "api_key": [{"current_key": "fake-ci-api-key"}]}]
+    }
+    config = {"product_id": "G1017", "package": "com.xyzytest.testtesttest", "platform": "android",
+              "firebase": {"content": json.dumps(firebase)}, "appsflyer_dev_key": "fake-ci-af-key",
+              "admob_app_id": "ca-app-pub-3940256099942544~3347511713",
+              "topon": {"app_id": "fake-ci-app", "app_key": "fake-ci-topon-key", "placements": []},
+              "required_events": ["ad_impression", "ad_impression_001"],
+              "af_revenue_deduction_percent": 20, "af_ecpm_threshold": 5}
+    path.write_text(json.dumps({"fetched_at": int(time.time() * 1000), "config": config}))
+
+
+def gradle(label, args, extra):
+    log = LOGS / f"{label}.log"
+    print(f"{label}: running (log: {log.relative_to(ROOT)})", flush=True)
+    with log.open("w") as stream:
+        result = subprocess.run([str(ROOT / "gradlew"), *args, *extra, "--console=plain"],
+                                cwd=ROOT, stdout=stream, stderr=subprocess.STDOUT)
+    if result.returncode:
+        # Do not print arbitrary build logs, which can contain product-specific data.
+        raise RuntimeError(f"{label} failed; inspect {log}")
+    print(f"{label}: passed", flush=True)
+    return log.read_text(errors="replace")
+
+
+def scan_archive(data, sensitive, location="distribution"):
+    with zipfile.ZipFile(io.BytesIO(data)) as archive:
+        for name in archive.namelist():
+            if name.endswith("/"):
+                continue
+            if name.endswith(("wing/config.json", "google-services.json")) or "/.wing/" in name:
+                raise RuntimeError(f"Product snapshot in {location}/{name}")
+            body = archive.read(name)
+            if name.endswith((".aar", ".jar", ".zip")):
+                scan_archive(body, sensitive, f"{location}/{name}")
+            elif any(value in body for value in sensitive):
+                raise RuntimeError(f"Known product credential in {location}/{name}")
+
+
+def test_totals():
+    totals = dict(tests=0, failures=0, errors=0, skipped=0)
+    roots = [ROOT / name / "build/test-results" for name in
+             ("wing-core", "wing-adapter-appsflyer", "wing-adapter-topon", "wing-gradle-plugin")]
+    for directory in roots:
+        files = list(directory.rglob("TEST-*.xml"))
+        if not files:
+            raise RuntimeError(f"Missing test results: {directory}")
+        for path in files:
+            suite = ET.parse(path).getroot()
+            for key in totals:
+                totals[key] += int(suite.get(key, 0))
+    if totals["failures"] or totals["errors"] or totals["skipped"]:
+        raise RuntimeError(f"Tests not fully passed: {totals}")
+    return totals
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--fixture", action="store_true", help="CI build fixture; resulting APK is not for runtime acceptance")
+    parser.add_argument("--offline", action="store_true", help="Use cached dependencies and product snapshot")
+    parser.add_argument("--strict-release", action="store_true", help="Fail on any R8 missing class, including the known baseline")
+    args = parser.parse_args()
+    LOGS.mkdir(parents=True, exist_ok=True)
+    OUT.mkdir(parents=True, exist_ok=True)
+    # A failed new run must not leave a stale success report beside its artifacts.
+    (OUT / f"WingSDK-{VERSION}-verification.json").unlink(missing_ok=True)
+    (OUT / f"WingSDK-{VERSION}-local-maven.zip.sha256").unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(prefix="wing-delivery-") as temp:
+        temp = Path(temp)
+        extra = ["--offline"] if args.offline else []
+        if args.fixture:
+            snapshot = temp / "fixture.json"
+            fixture(snapshot)
+            extra += [f"-PwingSnapshot={snapshot}"]
+        # Force a fresh R8 run, so missing-class evidence cannot disappear behind UP-TO-DATE.
+        gradle("clean-demo", [":sample-app:clean"], extra)
+        log = gradle("build", [":wing-core:testDebugUnitTest", ":wing-adapter-appsflyer:testDebugUnitTest",
+                     ":wing-adapter-topon:testDebugUnitTest", ":wing-gradle-plugin:test",
+                     ":sample-app:assembleDebug", ":sample-app:assembleRelease", ":wing-core:lintDebug",
+                     ":wingsdk:lintDebug", ":sample-app:lintDebug", "packageWingLocal"], extra)
+        package = OUT / f"WingSDK-{VERSION}-local-maven.zip"
+        sensitive = []
+        for snapshot in (ROOT / ".wing/config").glob("*.json"):
+            config = json.loads(snapshot.read_text())["config"]
+            sensitive += [config["appsflyer_dev_key"].encode(), config["topon"]["app_key"].encode()]
+            for client in json.loads(config["firebase"]["content"])["client"]:
+                sensitive += [key["current_key"].encode() for key in client.get("api_key", [])]
+        scan_archive(package.read_bytes(), sensitive)
+        with zipfile.ZipFile(package) as archive:
+            names = archive.namelist()
+            maven = [name for name in names if name.startswith("maven-repository/") and not name.endswith("/")]
+            if any(f"/{VERSION}/" not in name for name in maven):
+                raise RuntimeError("Mixed Maven versions in package")
+            if len([name for name in maven if name.endswith(".aar")]) != 6:
+                raise RuntimeError("Expected six Android libraries")
+            archive.extractall(temp / "consumer")
+        consumer_extra = list(extra)
+        if not args.fixture:
+            # Reuse the exact validated product snapshot, including for the first release build.
+            consumer_extra += [f"-PwingSnapshot={ROOT / '.wing/config/release.json'}"]
+        consumer = gradle("consumer", ["-p", "integration-smoke", ":app:clean", ":app:assembleDebug", ":app:assembleRelease",
+                          f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], consumer_extra)
+        missing = sorted(set(re.findall(r"Missing class ([\w.$]+)", log + consumer)))
+        baseline = json.loads((ROOT / "scripts/release-warning-baseline.json").read_text())
+        unknown = sorted(set(missing) - set(baseline))
+        digest = hashlib.sha256(package.read_bytes()).hexdigest()
+        package.with_suffix(".zip.sha256").write_text(f"{digest}  {package.name}\n")
+        revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, capture_output=True, text=True)
+        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True)
+        report = {"source_commit": revision.stdout.strip() if revision.returncode == 0 else None,
+                  "source_dirty": bool(dirty.stdout.strip()), "version": VERSION, "tests": test_totals(), "fixture": args.fixture,
+                  "archive": package.name, "sha256": digest, "bytes": package.stat().st_size,
+                  "consumer": "Java debug + minified release from extracted ZIP",
+                  "missing_classes": missing, "unexpected_missing_classes": unknown,
+                  "development_checks_passed": not unknown,
+                  "strict_missing_class_check_passed": not missing,
+                  "other_r8_warnings": sorted(set(re.findall(r"R8: (?!Missing class)([^\n]+)", log + consumer))),
+                  "runtime_acceptance": "not run", "production_approved": False}
+        (OUT / f"WingSDK-{VERSION}-verification.json").write_text(json.dumps(report, indent=2) + "\n")
+        print(json.dumps(report, indent=2), flush=True)
+        if unknown or (args.strict_release and missing):
+            raise RuntimeError("Release dependency review required; see verification report")
+
+
+if __name__ == "__main__":
+    main()

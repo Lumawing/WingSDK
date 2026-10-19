@@ -1,0 +1,27 @@
+# Local editor and operating-system files
+.DS_Store
+.idea/
+*.iml
+
+# Gradle and generated outputs
+.gradle/
+.kotlin/
+**/build/
+local.properties
+*.local.properties
+
+# Real backend snapshots and local credentials
+.wing/
+**/.wing/
+**/wing-config-snapshots/
+**/google-services.json
+.env
+.env.*
+!.env.example
+*.jks
+*.keystore
+*.p12
+
+# Local delivery verification tooling
+__pycache__/
+*.pyc

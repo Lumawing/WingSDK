@@ -1,0 +1,251 @@
+package com.lumawing.sdk.core
+
+import android.app.Activity
+import android.app.Application
+import android.os.Looper
+import android.view.ViewGroup
+import android.widget.FrameLayout
+import com.lumawing.sdk.api.*
+import org.junit.*
+import org.junit.Assert.*
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import java.time.Duration
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28], manifest = Config.NONE)
+class AdCoordinatorTest {
+    private val reward = TestFixtures.config.placements.single()
+    private val inter = WingAdPlacement("interstitial", WingAdType.INTERSTITIAL, "fixture")
+    private val splash = WingAdPlacement("splash", WingAdType.APP_OPEN, "fixture")
+    private var config = TestFixtures.config.copy(placements = listOf(reward, inter, splash))
+    private var moduleReady = true
+    private lateinit var coordinator: AdCoordinator
+    private lateinit var vendor: Vendor
+    private lateinit var activity: Activity
+    @Before fun setup() {
+        vendor = Vendor()
+        coordinator = AdCoordinator(vendor, { config }, { moduleReady }, {}, {}, {})
+        activity = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
+    }
+    @After fun cleanup() { coordinator.shutdown() }
+    private fun handle(type: WingAdType = WingAdType.REWARDED) = coordinator.create(type, null)
+    private fun filled(type: WingAdType = WingAdType.REWARDED): WingAd = handle(type).also {
+        it.load(activity, Events()); vendor.ads.last().fill()
+    }
+    @Test fun sceneArrivalCountsDisplayAttemptsIncludingCacheMissButNeverQueriesOrLoads() {
+        val ad = handle(); val events = Events()
+        ad.getAvailability(); ad.load(activity, events); ad.getAvailability()
+        assertTrue(vendor.arrivals.isEmpty())
+        ad.show(activity, events)
+        assertEquals(listOf(reward), vendor.arrivals)
+        assertEquals(listOf(WingErrorCode.AD_NOT_READY), events.errors)
+        vendor.ads.single().fill(); ad.show(activity, events)
+        assertEquals(2, vendor.arrivals.size)
+        ad.show(activity, events) // Active fullscreen is not a new arrival.
+        assertEquals(2, vendor.arrivals.size)
+    }
+    @Test fun sceneFailureDoesNotPreventDisplay() {
+        val ad = filled(); vendor.failScene = true
+        ad.show(activity, Events())
+        assertEquals(1, vendor.ads.single().shows)
+    }
+    @Test fun configuredPlacementIsStillConfiguredWhileTopOnIsInitializing() {
+        moduleReady = false
+        val state = handle().getAvailability()
+        assertTrue(state.configured); assertFalse(state.ready)
+        assertEquals(WingErrorCode.MODULE_NOT_READY, state.error?.error)
+        assertTrue(vendor.ads.isEmpty())
+    }
+    @Test fun twoHandlesAndQueriesShareOnePreloadedCacheWithoutConsumingIt() {
+        coordinator.preload(activity)
+        assertEquals(2, vendor.ads.size)
+        vendor.ads[0].fill()
+        val first = handle(); val second = handle()
+        assertTrue(first.getAvailability().ready); assertTrue(second.getAvailability().ready)
+        val events = Events()
+        first.load(activity, events); second.load(activity, events)
+        assertEquals(2, events.loaded); assertEquals(1, vendor.ads[0].loads)
+        first.close()
+        assertTrue(second.getAvailability().ready); assertEquals(0, vendor.ads[0].closes)
+    }
+    @Test fun multiplePlacementsAreEachRegisteredOnceButDefaultSelectionRemainsAmbiguous() {
+        config = config.copy(placements = config.placements + reward.copy(id = "reward-2"))
+        coordinator.preload(activity); coordinator.preload(activity)
+        assertEquals(3, vendor.ads.size)
+        assertTrue(vendor.ads.all { it.loads == 1 })
+        val events = Events(); handle().load(activity, events)
+        assertEquals(listOf(WingErrorCode.AD_PLACEMENT_AMBIGUOUS), events.errors)
+        val selected = coordinator.create(WingAdType.REWARDED, config.placements.last())
+        vendor.ads.last().fill(); assertTrue(selected.getAvailability().ready)
+    }
+    @Test fun callerTimeoutDoesNotDestroyAutoCacheAndLateFillCanServeANewWaiter() {
+        val first = handle(); val old = Events(); first.load(activity, old)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+        assertEquals(listOf(WingErrorCode.AD_LOAD_TIMEOUT), old.errors)
+        assertEquals(0, vendor.ads.single().closes)
+        val next = Events(); first.load(activity, next)
+        vendor.ads.single().fill()
+        assertEquals(0, old.loaded); assertEquals(1, next.loaded)
+        assertEquals(1, vendor.ads.single().loads)
+    }
+    @Test fun closingOneWaitingClientDoesNotCancelAnotherClientOrItsCache() {
+        val first = handle(); val second = handle(); val a = Events(); val b = Events()
+        first.load(activity, a); second.load(activity, b); first.close(); vendor.ads.single().fill()
+        assertEquals(listOf(WingErrorCode.AD_REQUEST_CANCELED), a.errors)
+        assertEquals(0, a.loaded); assertEquals(1, b.loaded); assertEquals(0, vendor.ads.single().closes)
+    }
+    @Test fun autoLoadFailureDoesNotAddAWingManualRetryLoop() {
+        val ad = handle(); val events = Events(); ad.load(activity, events)
+        vendor.ads.single().loadListener!!.onError(WingError(WingErrorCode.AD_NO_FILL))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(20))
+        val next = Events(); ad.load(activity, next); vendor.ads.single().fill()
+        assertEquals(1, vendor.ads.single().loads); assertEquals(1, next.loaded)
+        assertEquals(listOf(WingErrorCode.AD_NO_FILL), events.errors)
+    }
+    @Test fun loadAndCloseDuringPlaybackDoNotDestroyTheAdOrReleaseTheMutex() {
+        val ad = filled(); val events = Events(); ad.show(activity, events)
+        val during = Events(); ad.load(activity, during)
+        assertEquals(listOf(WingErrorCode.AD_ALREADY_SHOWING), during.errors)
+        ad.close()
+        val other = handle(); val blocked = Events(); other.show(activity, blocked)
+        assertEquals(listOf(WingErrorCode.AD_ALREADY_SHOWING), blocked.errors)
+        assertTrue(coordinator.showing); assertEquals(0, vendor.ads.single().closes)
+        vendor.ads.single().showListener!!.onReward(); vendor.ads.single().showListener!!.onClosed()
+        assertEquals(1, events.rewards); assertEquals(1, events.closed); assertFalse(coordinator.showing)
+        vendor.ads.single().fill(); other.show(activity, blocked)
+        assertEquals(2, vendor.ads.single().shows)
+    }
+    @Test fun closedSessionLateRewardCannotReachTheNextSession() {
+        val ad = filled(); val first = Events(); val next = Events()
+        ad.show(activity, first); val old = vendor.ads.single().showListener!!
+        old.onClosed(); vendor.ads.single().fill(); ad.show(activity, next)
+        old.onReward(); old.onReward(); old.onClosed(); old.onError(WingError(WingErrorCode.AD_SHOW_FAILED))
+        assertEquals(1, first.rewards); assertEquals(1, first.closed); assertTrue(first.errors.isEmpty())
+        assertEquals(0, next.rewards); assertTrue(coordinator.showing)
+        vendor.ads.single().showListener!!.onReward(); assertEquals(1, next.rewards)
+    }
+    @Test fun rewardGraceIsBoundedAndShutdownAlsoReleasesClosedSessions() {
+        val ad = filled(); val events = Events(); ad.show(activity, events)
+        val old = vendor.ads.single().showListener!!; old.onClosed()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30)); old.onReward()
+        assertEquals(0, events.rewards)
+        vendor.ads.single().fill(); ad.show(activity, events)
+        val next = vendor.ads.single().showListener!!; next.onClosed(); coordinator.shutdown(); next.onReward()
+        assertEquals(0, events.rewards)
+    }
+    @Test fun displayFailureSuppressesRewardsAndReleasesMutex() {
+        val ad = filled(); val events = Events(); ad.show(activity, events)
+        val callback = vendor.ads.single().showListener!!
+        callback.onError(WingError(WingErrorCode.AD_SHOW_FAILED)); callback.onReward(); callback.onClosed()
+        assertFalse(coordinator.showing); assertEquals(0, events.rewards); assertEquals(0, events.closed)
+    }
+    @Test fun destroyingLoadActivityDoesNotCancelDisplayOnAnotherActivity() {
+        val ad = filled(); val second = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
+        val events = Events(); ad.show(second, events); coordinator.activityDestroyed(activity)
+        assertTrue(coordinator.showing); assertEquals(0, vendor.ads.single().closes)
+        vendor.ads.single().showListener!!.onReward(); vendor.ads.single().showListener!!.onClosed()
+        assertEquals(1, events.rewards); assertEquals(1, events.closed)
+        vendor.ads.single().fill(); assertTrue(ad.getAvailability().ready)
+    }
+    @Test fun destroyedActivityCancelsOnlyItsWaiters() {
+        val first = handle(); val second = handle(); val a = Events(); val b = Events()
+        val nextActivity = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
+        first.load(activity, a); second.load(nextActivity, b); coordinator.activityDestroyed(activity)
+        vendor.ads.single().fill()
+        assertEquals(listOf(WingErrorCode.AD_REQUEST_CANCELED), a.errors); assertEquals(1, b.loaded)
+    }
+    @Test fun policyRefreshKeepsCachesAndBoundHandlesWhileNewStaleReferencesAreRejected() {
+        val ad = filled()
+        config = config.copy(digest = "new-policy", placements = config.placements.map { it.copy(revision = "new-policy") })
+        coordinator.reconcile()
+        assertTrue(ad.getAvailability().ready); assertEquals(0, vendor.ads.single().closes)
+        val stale = coordinator.create(WingAdType.REWARDED, reward)
+        assertEquals(WingErrorCode.AD_PLACEMENT_STALE, stale.getAvailability().error?.error)
+    }
+    @Test fun removalDuringPlaybackStopsNewUseButDefersDisposalUntilActualClose() {
+        val ad = filled(); val events = Events(); ad.show(activity, events)
+        config = config.copy(placements = listOf(inter)); coordinator.reconcile()
+        assertTrue(coordinator.showing); assertEquals(0, vendor.ads.single().closes)
+        assertEquals(WingErrorCode.AD_PLACEMENT_STALE, ad.getAvailability().error?.error)
+        val callback = vendor.ads.single().showListener!!; callback.onClosed(); callback.onReward()
+        assertEquals(1, vendor.ads.single().closes); assertEquals(1, events.rewards)
+    }
+    @Test fun unsupportedFormatsNeverCreateVendorObjects() {
+        for (type in listOf(WingAdType.BANNER, WingAdType.NATIVE)) {
+            val ad = handle(type); val events = Events()
+            ad.load(activity, events); ad.show(activity, events)
+            assertEquals(listOf(WingErrorCode.AD_TYPE_UNSUPPORTED, WingErrorCode.AD_TYPE_UNSUPPORTED), events.errors)
+            assertEquals(WingErrorCode.AD_TYPE_UNSUPPORTED, ad.getAvailability().error?.error)
+        }
+        assertTrue(vendor.ads.isEmpty())
+    }
+    @Test fun backgroundQueryIsConservativeAndNeverInvokesVendorOnWorker() {
+        val ad = filled(); var result: WingAdAvailability? = null
+        val before = vendor.ads.single().queries
+        Thread { result = ad.getAvailability() }.apply { start(); join() }
+        assertFalse(result!!.ready); assertEquals(before, vendor.ads.single().queries)
+        assertTrue(ad.getAvailability().ready)
+    }
+    @Test fun splashTimeoutRemovesOnlySplashRequestAndDoesNotAutodisplayLateFill() {
+        val ad = handle(WingAdType.APP_OPEN); val events = Events(); ad.load(activity, events)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6)); vendor.ads.single().fill()
+        assertEquals(listOf(WingErrorCode.AD_LOAD_TIMEOUT), events.errors)
+        assertEquals(0, events.loaded); assertEquals(0, vendor.ads.single().shows); assertEquals(1, vendor.ads.single().closes)
+        ad.load(activity, Events()); assertEquals(2, vendor.ads.size)
+    }
+    @Test fun splashRejectsDetachedOrSmallOrWrongWindowContainers() {
+        val ad = filled(WingAdType.APP_OPEN); val events = Events()
+        ad.show(activity, FrameLayout(activity), events)
+        val owner = Robolectric.buildActivity(FocusedActivity::class.java).setup().visible().get()
+        val host = FrameLayout(owner); owner.setContentView(host)
+        val decor = owner.window.decorView
+        val width = owner.resources.displayMetrics.widthPixels
+        val height = owner.resources.displayMetrics.heightPixels
+        decor.measure(android.view.View.MeasureSpec.makeMeasureSpec(width, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(height, android.view.View.MeasureSpec.EXACTLY))
+        decor.layout(0, 0, width, height)
+        host.layout(0, 0, width / 2, height / 2)
+        ad.show(owner, host, events)
+        host.layout(0, 0, width, height); ad.show(activity, host, events)
+        assertEquals(List(3) { WingErrorCode.AD_CONTAINER_INVALID }, events.errors)
+        assertEquals(0, vendor.ads.single().shows)
+        val rect = android.graphics.Rect()
+        val visible = host.getGlobalVisibleRect(rect)
+        ad.show(owner, host, events)
+        assertEquals("errors=${events.errors} root=${host.rootView === decor} attached=${host.isAttachedToWindow} shown=${host.isShown} alpha=${host.alpha} visible=$visible rect=$rect decor=${decor.width}x${decor.height}", 1, vendor.ads.single().shows)
+    }
+    class FocusedActivity : Activity() { override fun hasWindowFocus() = true }
+    private class Events : WingAdListener {
+        var loaded = 0; var rewards = 0; var closed = 0
+        val errors = mutableListOf<WingErrorCode>()
+        override fun onLoaded() { loaded++ }
+        override fun onReward() { rewards++ }
+        override fun onClosed() { closed++ }
+        override fun onError(error: WingError) { errors += error.error }
+    }
+    private class Vendor : AdsProvider {
+        val ads = mutableListOf<Ad>()
+        val arrivals = mutableListOf<WingAdPlacement>()
+        var failScene = false
+        override fun enterScenario(placement: WingAdPlacement) {
+            if (failScene) throw IllegalStateException("fixture")
+            arrivals += placement
+        }
+        override fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit) = complete(null)
+        override fun setDebug(enabled: Boolean) = Unit
+        override fun create(placement: WingAdPlacement, onPaid: (PaidImpression) -> Unit): WingAd = Ad().also(ads::add)
+    }
+    private class Ad : WingAd {
+        var ready = false; var loads = 0; var shows = 0; var closes = 0; var queries = 0
+        var loadListener: WingAdListener? = null; var showListener: WingAdListener? = null
+        fun fill() { ready = true; loadListener!!.onLoaded() }
+        override fun load(activity: Activity, listener: WingAdListener) { loads++; loadListener = listener }
+        override fun getAvailability(): WingAdAvailability { queries++; check(Looper.myLooper() == Looper.getMainLooper()); return WingAdAvailability(true, ready, null) }
+        override fun show(activity: Activity, container: ViewGroup?, listener: WingAdListener) { shows++; ready = false; showListener = listener }
+        override fun close() { closes++ }
+    }
+}

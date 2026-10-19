@@ -1,0 +1,18 @@
+{
+  "com.android.billingclient.api.BillingClient$Builder": "Pangle IAP path; not validated",
+  "com.android.billingclient.api.BillingClient": "Pangle IAP path; not validated",
+  "com.android.billingclient.api.BillingClientStateListener": "Pangle IAP path; not validated",
+  "com.android.billingclient.api.PurchasesUpdatedListener": "Pangle IAP path; not validated",
+  "com.bytedance.sdk.openadsdk.core.model.NetExtParams$RenderType": "Pangle internal type; vendor resolution required",
+  "com.bytedance.sdk.openadsdk.core.settings.TTSdkSettings$FETCH_REQUEST_SOURCE": "Pangle internal type; vendor resolution required",
+  "com.kwad.sdk.datacollection.KsSafetyPrivateDataController": "Kwai internal type; vendor resolution required",
+  "org.bouncycastle.jsse.BCSSLParameters": "OkHttp optional JVM TLS provider",
+  "org.bouncycastle.jsse.BCSSLSocket": "OkHttp optional JVM TLS provider",
+  "org.bouncycastle.jsse.provider.BouncyCastleJsseProvider": "OkHttp optional JVM TLS provider",
+  "org.conscrypt.Conscrypt$Version": "OkHttp optional TLS provider",
+  "org.conscrypt.Conscrypt": "OkHttp optional TLS provider",
+  "org.conscrypt.ConscryptHostnameVerifier": "OkHttp optional TLS provider",
+  "org.openjsse.javax.net.ssl.SSLParameters": "OkHttp optional JVM TLS provider",
+  "org.openjsse.javax.net.ssl.SSLSocket": "OkHttp optional JVM TLS provider",
+  "org.openjsse.net.ssl.OpenJSSE": "OkHttp optional JVM TLS provider"
+}

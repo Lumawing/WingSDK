@@ -1,0 +1,314 @@
+package com.lumawing.sdk.core
+
+import android.app.*
+import android.os.*
+import android.util.Log
+import com.google.gson.Gson
+import com.lumawing.sdk.api.*
+import java.util.UUID
+import java.util.concurrent.*
+import java.util.concurrent.atomic.AtomicBoolean
+
+/** All runtime state changes and external callbacks are serialized on the main thread. */
+class WingEngine(private val app: Application, private val firebase: AnalyticsProvider,
+    private val af: AttributionProvider, private val adsProvider: AdsProvider,
+    private val configSourceFactory: (Application) -> ConfigSource = ::ConfigRepository) : Application.ActivityLifecycleCallbacks {
+    private val main = Handler(Looper.getMainLooper())
+    private val io = Executors.newSingleThreadExecutor { r -> Thread(r, "Wing-storage-network").apply { isDaemon = true } }
+    private val network = Executors.newCachedThreadPool { r -> Thread(r, "Wing-config").apply { isDaemon = true } }
+    private val preferences = app.getSharedPreferences("wing-identity-v1", 0)
+    private val ledger = RevenueLedger(app, ::diagnose, trace = { if (debug) Log.d("WingSDK", it) })
+    private val installId = android.util.AtomicFile(java.io.File(app.noBackupFilesDir, "wing-install-id")).let { file ->
+        runCatching { file.openRead().bufferedReader().use { UUID.fromString(it.readText()).toString() } }.getOrNull()
+            ?: UUID.randomUUID().toString().also { value ->
+                runCatching {
+                    val stream = file.startWrite()
+                    try { stream.write(value.toByteArray()); file.finishWrite(stream) }
+                    catch (error: Exception) { file.failWrite(stream); throw error }
+                }.onFailure { Log.e("WingSDK", "WING-5005") }
+            }
+    }
+    @Volatile private var repository: ConfigSource? = null
+    @Volatile private var snapshot: ConfigSnapshot? = null
+    @Volatile private var stopped = false
+    private var userId: String? = null
+    @Volatile private var debug = false
+    @Volatile private var report = WingInitReport()
+    @Volatile private var attribution = WingAttributionResult()
+    private val listeners = linkedSetOf<WingStatusListener>()
+    private val attributionListeners = linkedSetOf<WingAttributionListener>()
+    private val pending = mutableListOf<WingInitListener>()
+    private val modules = linkedMapOf<String, WingModuleState>()
+    private val errors = mutableListOf<WingError>()
+    private val lastErrorLogs = ConcurrentHashMap<String, Long>()
+    private val adCoordinator = AdCoordinator(adsProvider, { snapshot?.config },
+        { report.modules["topon"] == WingModuleState.READY }, ::paid, ::diagnose, ::trace)
+    private var activeActivity: java.lang.ref.WeakReference<Activity>? = null
+    private var fetchingConfig = false
+    private var generation = 0
+    private val moduleAttempts = mutableMapOf<String, Int>()
+    private var foreground = false
+    private var resumed = 0
+    private var lastRefresh = 0L
+    private var retryAttempt = 0
+    private var retryNotBefore = 0L
+    private var recovery: Runnable? = null
+    private val revenueRetry = Runnable { drain() }
+    private val refresh: Runnable = Runnable { if (foreground) { refreshConfig(); main.postDelayed(refreshRunnable(), 300_000) } }
+    private fun refreshRunnable() = refresh
+    init {
+        app.registerActivityLifecycleCallbacks(this)
+        listOf(firebase, af).forEach { provider -> provider.observeSubmission { event, vendorCode ->
+            if (vendorCode == null) trace("stage=revenue.vendor_ack target=${provider.id} event=${event.reportingId}")
+            else diagnose(WingError(WingErrorCode.REVENUE_VENDOR_REQUEST_FAILED, provider.id, "revenue.vendor_request",
+                details = "vendor_code=$vendorCode event=${event.reportingId}"))
+        } }
+        af.observe({ result -> dispatch { acceptAttribution(result) } }, { error -> dispatch {
+            diagnose(error); attributionListeners.toList().forEach { safe { it.onError(error) } }
+        } })
+    }
+    private fun dispatch(action: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action) }
+    private fun safe(action: () -> Unit) { runCatching(action) }
+    private fun trace(message: String) { if (debug) Log.d("WingSDK", message) }
+    fun diagnose(error: WingError) {
+        val now = SystemClock.elapsedRealtime()
+        val previous = lastErrorLogs.put(error.code, now)
+        if (!debug && previous != null && now - previous < 1_000) return
+        if (debug) Log.e("WingSDK", "${error.code} module=${error.module} stage=${error.stage} ${error.details.orEmpty()}")
+        else Log.e("WingSDK", error.code)
+    }
+    fun setDebug(enabled: Boolean) = dispatch {
+        debug = enabled
+        listOf(firebase, af).forEach { safe { it.setDebug(enabled) } }; safe { adsProvider.setDebug(enabled) }
+    }
+    fun getStatus() = report
+    fun getAttribution() = attribution
+    fun addStatusListener(listener: WingStatusListener): WingSubscription {
+        val active = AtomicBoolean(true)
+        dispatch { if (active.get()) { listeners.add(listener); safe { listener.onChanged(report) } } }
+        return WingSubscription { active.set(false); dispatch { listeners.remove(listener) } }
+    }
+    fun addAttributionListener(listener: WingAttributionListener): WingSubscription {
+        val active = AtomicBoolean(true)
+        dispatch { if (active.get()) { attributionListeners.add(listener); safe { listener.onChanged(attribution) } } }
+        return WingSubscription { active.set(false); dispatch { attributionListeners.remove(listener) } }
+    }
+    private fun acceptAttribution(result: WingAttributionResult) {
+        if (stopped || modules["appsflyer"] !in setOf(WingModuleState.INITIALIZING, WingModuleState.READY) || !StatePolicy.acceptAttribution(attribution, result)) return
+        attribution = result
+        snapshot?.config?.let { config -> preferences.edit().putString("attribution:$installId:${config.identityDigest}", Gson().toJson(result)).apply() }
+        attributionListeners.toList().forEach { safe { it.onChanged(result) } }
+    }
+    fun setUserId(value: String?) = dispatch {
+        userId = value?.takeIf { it.isNotBlank() }
+        listOf(firebase, af).forEach { safe { it.setUserId(userId) } }
+    }
+    fun initialize(listener: WingInitListener? = null) = dispatch {
+        if (!fetchingConfig && snapshot != null && report.state != WingInitState.FAILED) { listener?.let { safe { it.onComplete(report) } }; return@dispatch }
+        listener?.let { pending.add(it) }
+        if (fetchingConfig) return@dispatch
+        fetchingConfig = true; generation++; errors.clear(); lastRefresh = System.currentTimeMillis()
+        trace("stage=initialize state=starting")
+        publish(WingInitState.INITIALIZING)
+        val token = generation
+        requestConfig { value, error ->
+            if (token != generation) return@requestConfig
+            if (error != null) { errors.add(error); diagnose(error) }
+            if (value == null) { fetchingConfig = false; publish(WingInitState.FAILED); complete(); scheduleRecovery(); return@requestConfig }
+            snapshot = value; fetchingConfig = false; startModules(); complete()
+        }
+    }
+    private fun requestConfig(complete: (ConfigSnapshot?, WingError?) -> Unit) {
+        val startedAt = SystemClock.elapsedRealtime()
+        val finished = AtomicBoolean(false)
+        val timeout = Runnable {
+            if (finished.compareAndSet(false, true)) complete(repository?.fallback(), WingError(WingErrorCode.CONFIG_TIMEOUT, stage = "fetch", retryable = true))
+        }
+        main.postDelayed(timeout, 5_000)
+        network.execute {
+            var value: ConfigSnapshot? = null
+            var error: WingError? = null
+            try {
+                val repo = repository ?: configSourceFactory(app).also { repository = it }
+                value = repo.fetch()
+            } catch (failure: RetryAfterFailure) {
+                retryNotBefore = System.currentTimeMillis() + failure.seconds * 1000
+                error = WingError(WingErrorCode.CONFIG_RATE_LIMITED, stage = "fetch", retryable = true)
+            } catch (failure: WingFailure) { error = failure.wingError }
+            catch (_: Exception) { error = WingError(WingErrorCode.CONFIG_UNAVAILABLE, stage = "bootstrap") }
+                val candidate = value; val problem = error
+            dispatch {
+                if (stopped || !finished.compareAndSet(false, true)) return@dispatch
+                main.removeCallbacks(timeout)
+                val identityFailure = problem?.error in setOf(WingErrorCode.PRODUCT_ID_MISMATCH, WingErrorCode.PACKAGE_MISMATCH, WingErrorCode.PLATFORM_MISMATCH, WingErrorCode.CONFIG_IDENTITY_REBUILD_REQUIRED)
+                if (candidate != null) io.execute { runCatching { repository?.save(candidate) } }
+                trace("stage=config elapsed_ms=${SystemClock.elapsedRealtime() - startedAt} source=${candidate?.source} digest=${candidate?.config?.digest?.take(12)} code=${problem?.code}")
+                complete(candidate ?: if (identityFailure) null else repository?.fallback(), problem)
+            }
+        }
+    }
+    private fun startModules() {
+        val config = snapshot?.config ?: return
+        val starts = mutableListOf<Pair<String, Int>>()
+        // V1 validates all three providers before starting any of them.
+        // Module availability comes from valid configuration, never a fabricated user grant.
+        for (id in listOf("firebase", "appsflyer", "topon")) {
+            if (modules[id] != WingModuleState.READY && modules[id] != WingModuleState.INITIALIZING) {
+                val token = (moduleAttempts[id] ?: 0) + 1
+                moduleAttempts[id] = token
+                modules[id] = WingModuleState.INITIALIZING
+                clearModuleErrors(id)
+                starts.add(id to token)
+            }
+        }
+        if (attribution.status == WingAttributionStatus.UNKNOWN) {
+            runCatching { preferences.getString("attribution:$installId:${config.identityDigest}", null)?.let { Gson().fromJson(it, WingAttributionResult::class.java) } }
+                .getOrNull()?.let { acceptAttribution(it.copy(source = "cache")) }
+        }
+        for ((id, token) in starts) {
+            if (moduleAttempts[id] != token || modules[id] != WingModuleState.INITIALIZING) continue
+            trace("stage=module.initialize module=$id")
+            val once = AtomicBoolean(false)
+            fun done(error: WingError?) = dispatch {
+                if (moduleAttempts[id] != token || !once.compareAndSet(false, true)) return@dispatch
+                modules[id] = if (error == null) WingModuleState.READY else WingModuleState.FAILED
+                trace("stage=module.complete module=$id state=${modules[id]}")
+                clearModuleErrors(id)
+                if (error != null) { errors.add(error); diagnose(error) }
+                updateCapabilities()
+            }
+            // No artificial module deadline: late vendor results remain valid for this attempt.
+            try {
+                when (id) {
+                    "firebase" -> firebase.initialize(app, config, debug, ::done)
+                    "appsflyer" -> af.initialize(app, config, debug, ::done)
+                    else -> adsProvider.initialize(app, config, debug, ::done)
+                }
+            } catch (_: Exception) { done(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize")) }
+            catch (_: LinkageError) { done(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize")) }
+        }
+        updateCapabilities()
+    }
+    private fun clearModuleErrors(id: String) {
+        errors.removeAll { it.module == id && it.error in setOf(WingErrorCode.MODULE_INIT_FAILED, WingErrorCode.INIT_TIMEOUT) }
+    }
+    private fun updateCapabilities() {
+        val state = StatePolicy.initialization(modules.values, snapshot?.source == "remote", errors.isNotEmpty())
+        if (state == WingInitState.READY) {
+            retryAttempt = 0
+            recovery?.let(main::removeCallbacks); recovery = null
+        }
+        publish(state)
+        // Each ready module can work even while another module is still initializing.
+        drain(); preload()
+        if (modules.values.any { it == WingModuleState.FAILED } || errors.isNotEmpty()) scheduleRecovery()
+    }
+    private fun publish(state: WingInitState) {
+        val next = WingInitReport(state, modules.toMap(), snapshot?.source, snapshot?.config?.digest, errors.toList())
+        if (next == report) return
+        trace("stage=status state=$state modules=$modules")
+        report = next
+        listeners.toList().forEach { safe { it.onChanged(report) } }
+    }
+    private fun complete() { val result = report; pending.toList().also { pending.clear() }.forEach { safe { it.onComplete(result) } } }
+    private fun drain() {
+        if (stopped) return
+        val ready = modules.toMap()
+        val scope = snapshot?.config?.let(::revenueScope) ?: return
+        main.removeCallbacks(revenueRetry)
+        io.execute {
+            var nextRetry: Long? = null
+            for (provider in listOf(firebase, af)) {
+                if (ready[provider.id] != WingModuleState.READY) continue
+                val next = ledger.drain(provider.id, scope) {
+                    provider.submit(it)
+                    trace("stage=revenue.handoff target=${provider.id} event=${it.name} amount=${it.amount} currency=${it.currency}")
+                }
+                if (next != null) nextRetry = minOf(nextRetry ?: next, next)
+            }
+            val retryAt = nextRetry
+            dispatch {
+                if (!stopped && snapshot?.config?.let(::revenueScope) == scope) {
+                    main.removeCallbacks(revenueRetry)
+                    if (retryAt != null) main.postDelayed(revenueRetry, (retryAt - System.currentTimeMillis()).coerceAtLeast(1))
+                }
+            }
+        }
+    }
+    private fun paid(value: PaidImpression) = dispatch {
+        if (stopped) return@dispatch
+        val config = snapshot?.config ?: return@dispatch
+        val user = userId
+        val targets = setOf("firebase", "appsflyer")
+        io.execute {
+            ledger.record(revenueScope(config), value, config.policy, user, targets)
+            if (debug) Log.d("WingSDK", "paid type=${value.type} usd=${value.usd} af_net=${value.usd?.let { usd -> value.usdEcpm?.let { config.policy.net(usd, it) } }}")
+            dispatch { drain() }
+        }
+    }
+    private fun revenueScope(config: WingConfig) = "${config.productCode}:${app.packageName}:$installId:${config.identityDigest}"
+    fun placements(type: WingAdType) = snapshot?.config?.placements?.filter { it.type == type } ?: emptyList()
+    fun createAd(type: WingAdType, placement: WingAdPlacement?): WingAd = adCoordinator.create(type, placement)
+    private fun preload() {
+        if (!foreground) return
+        activeActivity?.get()?.let(adCoordinator::preload)
+    }
+    private fun refreshConfig() {
+        if (System.currentTimeMillis() - lastRefresh < 60_000 || System.currentTimeMillis() < retryNotBefore || fetchingConfig) return
+        lastRefresh = System.currentTimeMillis(); fetchingConfig = true
+        val token = ++generation
+        requestConfig { value, error ->
+            if (token != generation) return@requestConfig
+            fetchingConfig = false
+            if (error != null) {
+                if (errors.none { it.code == error.code }) errors.add(error)
+                diagnose(error)
+                if (snapshot != null) publish(StatePolicy.initialization(modules.values, snapshot?.source == "remote", true))
+                complete(); scheduleRecovery(); return@requestConfig
+            }
+            if (value == null || value.source != "remote") { complete(); return@requestConfig }
+            snapshot = value; errors.clear()
+            adCoordinator.reconcile()
+            startModules()
+            complete()
+        }
+    }
+    private fun scheduleRecovery() {
+        if (!foreground || retryAttempt >= 4 || recovery != null) return
+        val delay = longArrayOf(1_000, 4_000, 15_000, 60_000)[retryAttempt++] + (Math.random() * 250).toLong()
+        val task = Runnable { recovery = null; if (foreground) { lastRefresh = 0; refreshConfig() } }
+        recovery = task
+        main.postDelayed(task, delay)
+    }
+    override fun onActivityResumed(activity: Activity) {
+        resumed++; foreground = true
+        // Mediation SDK activities share this process. Never adopt their ad screens as
+        // the host for a new preload while another fullscreen ad is being consumed.
+        if (!adCoordinator.showing) activeActivity = java.lang.ref.WeakReference(activity)
+        main.removeCallbacks(refresh); main.post(refresh); preload()
+    }
+    override fun onActivityPaused(activity: Activity) {
+        resumed = (resumed - 1).coerceAtLeast(0)
+        main.postDelayed({ if (resumed == 0) { foreground = false; main.removeCallbacks(refresh) } }, 500)
+    }
+    override fun onActivityDestroyed(activity: Activity) {
+        adCoordinator.activityDestroyed(activity)
+    }
+    override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
+    override fun onActivityStarted(activity: Activity) = Unit
+    override fun onActivityStopped(activity: Activity) = Unit
+    override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
+
+    internal fun shutdown() {
+        if (stopped) return
+        stopped = true; generation++
+        moduleAttempts.keys.toList().forEach { moduleAttempts[it] = moduleAttempts.getValue(it) + 1 }
+        app.unregisterActivityLifecycleCallbacks(this)
+        main.removeCallbacksAndMessages(null)
+        adCoordinator.shutdown()
+        network.shutdownNow()
+        io.shutdown()
+        io.awaitTermination(2, TimeUnit.SECONDS)
+        ledger.close()
+    }
+}

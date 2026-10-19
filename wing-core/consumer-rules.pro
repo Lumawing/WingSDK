@@ -1,0 +1,2 @@
+-keep class com.lumawing.sdk.core.RevenueEvent { *; }
+-keep class com.lumawing.sdk.api.WingAttributionResult { *; }
