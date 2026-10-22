@@ -13,6 +13,7 @@ subprojects {
     version = wingReleaseVersion
     plugins.withId("com.android.library") {
         apply(plugin = "maven-publish")
+        apply(from = rootProject.file("gradle/wing-publish.gradle"))
         extensions.configure<com.android.build.gradle.LibraryExtension> {
             compileSdk = 36
             defaultConfig { minSdk = 24; consumerProguardFiles("consumer-rules.pro") }
@@ -31,7 +32,7 @@ subprojects {
 
 tasks.register<Zip>("packageWingLocal") {
     group = "publishing"
-    description = "Builds a development Maven distribution with both Wing plugins and integration documentation."
+    description = "Builds a versioned Maven distribution with Wing plugins, CP demo and integration documentation."
     val libraries = listOf("wing-api", "wing-core", "wing-adapter-firebase", "wing-adapter-appsflyer", "wing-adapter-topon", "wingsdk")
     dependsOn(libraries.map { ":$it:publishReleasePublicationToWingLocalRepository" })
     dependsOn(gradle.includedBuild("wing-gradle-plugin").task(":publishAllPublicationsToWingLocalRepository"))
@@ -49,4 +50,21 @@ tasks.register<Zip>("packageWingLocal") {
     }
     from("README.md")
     from("docs") { into("docs") }
+    from("cp-demo") {
+        include("README.md", "*.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
+            "gradle/wrapper/*", "app/build.gradle.kts", "app/src/**")
+        into("cp-demo")
+    }
+}
+
+tasks.register("publishWingRemote") {
+    group = "publishing"
+    description = "Publishes all Wing libraries, plugins and marker artifacts to the configured Maven repository."
+    val address = providers.gradleProperty("wingPublishUrl").orElse(providers.environmentVariable("WING_MAVEN_URL"))
+    if (address.isPresent) {
+        dependsOn(listOf("wing-api", "wing-core", "wing-adapter-firebase", "wing-adapter-appsflyer", "wing-adapter-topon", "wingsdk")
+            .map { ":$it:publishReleasePublicationToWingRemoteRepository" })
+        dependsOn(gradle.includedBuild("wing-gradle-plugin").task(":publishAllPublicationsToWingRemoteRepository"))
+        dependsOn(gradle.includedBuild("wing-gradle-plugin").task(":repositories:publishAllPublicationsToWingRemoteRepository"))
+    } else doLast { throw GradleException("Set WING_MAVEN_URL or wingPublishUrl before publishing.") }
 }

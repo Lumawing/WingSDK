@@ -3,6 +3,8 @@ android { namespace = "com.lumawing.sdk.adapter.topon" }
 kotlin { jvmToolchain(17) }
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.ow2.asm:asm-tree:9.7.1")
+    testImplementation("org.robolectric:robolectric:4.17")
     implementation(project(":wing-core"))
     // TopOn 6.6.22.3 and the mediation networks selected in the generated access configuration.
     implementation("com.anythink.sdk:core-tpn:6.6.22.3")
@@ -56,4 +58,7 @@ dependencies {
     implementation("com.anythink.sdk:tramini-plugin-tpn:6.6.22.3")
 
 
+}
+tasks.withType<Test>().configureEach {
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
 }

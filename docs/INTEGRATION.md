@@ -1,34 +1,19 @@
 # WingSDK 接入与构建
 
-当前版本 `0.1.6-dev`。以下是已实现的实际接口与构建方式。
+当前版本 `1.0.0`。以下是已实现的实际接口与构建方式。
 
 ## Maven 接入
 
-维护方先发布 Wing 运行库、全部内部模块、构建插件及两种插件标记到同一个 Maven 仓库。CP 只维护 Wing 仓库和 Wing 发布版本；三方仓库列表由 Settings 插件提供。示例中的地址需要替换为维护方正式交付的 Wing Maven，目前仓库仅提供本地发布。
+维护方先发布 Wing 运行库、全部内部模块、构建插件及两种插件标记到同一个 Maven 仓库。CP 只维护 Wing 仓库和 Wing 发布版本；三方仓库列表由 Settings 插件提供。下载地址为 `https://wing-maven.cn-sh2.ufileos.com/`，支持匿名读取；1.0.0 须上传完成后使用线上地址，公测范围见 RELEASE_1.0.0.md。
 
-```kotlin
-// settings.gradle.kts
-pluginManagement {
-    repositories {
-        maven { url = uri("<Wing Maven 地址>") }
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-plugins { id("com.lumawing.repositories") version "0.1.6-dev" }
-dependencyResolutionManagement {
-    repositories { maven { url = uri("<同一个 Wing Maven 地址>") } }
-}
-include(":app")
-```
+仓库、认证以及 `gradle.properties` 中唯一的 `wingSdkVersion` 配置，直接采用 [简明接入指南第 2 节](QUICK_START.md#2-集成配置)。Settings 中为两个插件统一指定此版本，App 中无需重复填写版本号。
 
 ```kotlin
 // app/build.gradle.kts
 plugins {
     id("com.android.application") version "8.10.1"
     // Kotlin 宿主按需应用 org.jetbrains.kotlin.android 2.2.21；纯 Java 不需要。
-    id("com.lumawing.sdk") version "0.1.6-dev"
+    id("com.lumawing.sdk")
 }
 android {
     namespace = "你的宿主命名空间"
@@ -46,7 +31,7 @@ android {
 wingSdk { productCode.set("后台产品 Code") }
 ```
 
-宿主需启用 `android.useAndroidX=true`。两个 Wing 插件使用相同版本；App 插件自动引入同版 `com.lumawing:wingsdk`，CP 不另外声明三方依赖或 Google Services 插件，也不下载 `google-services.json`。
+宿主需启用 `android.useAndroidX=true`。两个 Wing 插件共用 wingSdkVersion；App 插件自动引入同版 `com.lumawing:wingsdk`，CP 不另外声明三方依赖或 Google Services 插件，也不下载 `google-services.json`。
 
 本版插件仅认证 Gradle 8.11.1 / AGP 8.10.1，偏离时返回 WING-8004。已有 Firebase、广告或 AF 集成的宿主，由 Wing 维护方处理首次兼容与初始化所有权，CP 不需要自行排查三方组合。当前检测到其他 Firebase 功能模块时返回 WING-8003，不支持静默共用另一默认 Firebase 项目。
 
@@ -67,7 +52,7 @@ WingSDK.initialize(application) // 不要求传入或等待初始化成功回调
 
 兼容保留 `initialize(application, listener)`：可选回调在本轮首次配置处理结束后报告一次当前状态，不等待所有平台完成；报告可能是 `INITIALIZING`、`READY`、`DEGRADED` 或 `FAILED`。后续模块结果不会重复触发该回调。
 
-模块没有统一的 10 秒失败期限；平台未回调时保持 `INITIALIZING`，迟到成功仍有效。各能力独立可用，例如 AF 初始化中时，TopOn 已就绪即可加载广告；广告模块未就绪则从广告回调返回 `WING-2004`，CP 继续业务。配置请求仍保留 5 秒期限和合法快照回退。
+AF 在配置完成后使用有效的前台 Activity 启动；后台完成配置时等待下次 Activity 恢复，CP 不需要额外调用。模块没有统一的 10 秒失败期限；平台未回调时保持 `INITIALIZING`，迟到成功仍有效。各能力独立可用，例如 AF 初始化中时，TopOn 已就绪即可加载广告；广告模块未就绪则从广告回调返回 `WING-2004`，CP 继续业务。配置请求仍保留 5 秒期限和合法快照回退。
 
 `READY` 是可选诊断汇总，CP 不需要等待该总体状态再调用接口；它代表客户端配置模块具备调用条件，不证明账号、填充和服务端到账；`DEGRADED` 可包含仍可用的能力。配置或某个平台失败不会结束宿主进程。
 
@@ -79,7 +64,7 @@ WingSDK.initialize(application) // 不要求传入或等待初始化成功回调
 
 ## 从 0.1.3-dev 更新
 
-0.1.6-dev 按当前非欧洲发布范围采用厂商默认参数：移除 Firebase 广告 ID 禁用和固定广告相关 DENIED、AF 广告标识符禁用、TopOn 固定非个性化及 GDPR 限制。Firebase 仍在配置有效后初始化并开启 Analytics；不调用 setConsent 或传入合成同意对象，不新增用户选择、CMP、弹窗或地区判断。现有自动页面上报设置和收益算法不变。
+当前版本按已确认的非欧洲发布范围采用厂商默认参数：移除 Firebase 广告 ID 禁用和固定广告相关 DENIED、AF 广告标识符禁用、TopOn 固定非个性化及 GDPR 限制。Firebase 仍在配置有效后初始化并开启 Analytics；不调用 setConsent 或传入合成同意对象，不新增用户选择、CMP、弹窗或地区判断。现有自动页面上报设置和收益算法不变。
 
 旧开发版写入的 Firebase 等厂商状态可能跨启动保留；删除设置调用不等于重置已有安装。新版全新安装和覆盖升级需分开验收，Wing 不清除宿主数据或厂商偏好。本轮不做真机验证。[Firebase 设置持久化说明](https://firebase.google.com/docs/reference/android/com/google/firebase/analytics/FirebaseAnalytics)
 
@@ -89,12 +74,16 @@ AF 适配器内置 Google Play Install Referrer 2.2，构建插件校验版本�
 
 ## AF 归因
 
+归因结果异步返回，首次安装可能等待较长时间，没有固定返回时限。**先进入应用，再监听结果刷新，不要等待归因才跳转首页、加载游戏或解除启动遮罩。** SDK 初始化完成不代表归因已返回；`UNKNOWN` 或失败时继续不依赖归因的业务，不把它当成自然量。页面销毁后取消监听，新页面注册时会先收到当前结果。
+
 ```kotlin
 val subscription = WingSDK.addAttributionListener(object : WingAttributionListener {
     override fun onChanged(result: WingAttributionResult) {
-        // UNKNOWN / ORGANIC / NON_ORGANIC，mediaSource、campaign、source。
+        if (result.status == WingAttributionStatus.UNKNOWN) return // 可显示“归因获取中”，不阻塞业务
+        // 在已进入的页面刷新归因或相关业务状态，不重复跳转首页或执行一次性业务。
+        // ORGANIC / NON_ORGANIC，mediaSource、campaign、source。
     }
-    override fun onError(error: WingError) { /* 不把 Unknown 当自然量 */ }
+    override fun onError(error: WingError) { /* 继续业务，保留已有有效结果，不当成自然量 */ }
 })
 val current = WingSDK.getAttribution()
 subscription.close() // 页面或观察者释放时调用
@@ -105,19 +94,15 @@ subscription.close() // 页面或观察者释放时调用
 ## 广告：激励、插屏、开屏
 
 ```kotlin
-val ad = WingSDK.rewarded() // 或 interstitial() / appOpen()
-val callback = object : WingAdListener {
-    override fun onLoaded() { /* 更新可用状态，不自动弹广告 */ }
+// 用户触发、页面在前台时调用。激励和插屏已自动预加载。
+WingSDK.rewarded().show(activity, object : WingAdListener {
     override fun onReward() { /* 唯一发奖信号；可以晚于 onClosed */ }
     override fun onClosed() { /* 本次展示结束 */ }
     override fun onError(error: WingError) { /* 根据错误码结束等待，继续业务 */ }
-}
-ad.load(activity, callback) // 等待共享缓存；激励/插屏不重复发起手动加载
-// 用户触发展示、页面在前台时，在主线程查询并展示：
-if (ad.getAvailability().ready) ad.show(activity, callback)
-// 不再使用句柄时再调用 ad.close()，不要在异步 load 后立即关闭。
-// 实际播放中的广告仍正常完成回调。
+})
 ```
+
+普通激励、插屏接入无需保存对象、手动加载、先查询或手动释放；未就绪由 `onError` 通知。需要加载通知或主动取消时见[广告进阶用法](cp/ADVANCED_ADS.md)。开屏需要显式加载后展示，见[开屏示例](cp/APP_OPEN.md)；Activity 销毁时 Wing 自动取消其加载等待、清理未展示的开屏资源。
 
 横幅和原生保留 `banner()` / `nativeAd()` 框架，查询、加载、展示均返回 WING-3014，不创建三方广告对象；Demo 隐藏这两种格式。视频流暂未提供公开入口。激励视频属于本次保留的激励格式。
 
@@ -159,14 +144,15 @@ val result = WingSDK.trackEvent("w_round", mapOf("round" to 1))
 ```java
 WingSDK.setDebugEnabled(true);
 WingSDK.initialize(application);
-WingAd rewarded = WingSDK.rewarded();
-rewarded.load(activity, new WingAdListener() {
-    @Override public void onLoaded() { /* 在合适时机展示 */ }
+// 在用户触发点调用，无需保留对象或手动释放。
+WingSDK.rewarded().show(activity, new WingAdListener() {
+    @Override public void onReward() { /* 调用业务层发奖 */ }
+    @Override public void onClosed() { /* 恢复业务 */ }
     @Override public void onError(WingError error) { /* error.getCode() */ }
 });
 ```
 
-完整 Java 编译示例位于 `sample-app/src/main/java/com/lumawing/demo/JavaIntegrationExample.java`。独立纯 Java Maven 消费示例位于 `integration-smoke/`。
+与接入指南配套的可运行 Java Maven 工程位于 [cp-demo](../cp-demo/README.md)，在 Android Studio 单独打开该目录即可；它使用线上 SDK，不依赖源码工程。`sample-app` 用于维护方源码联调，`integration-smoke` 用于自动编译及混淆检查。
 
 ## 构建快照与本地发布
 
@@ -192,7 +178,7 @@ wingSdk {
 
 本地仓库 `build/maven-repository/` 包含六个 Android 库、源码、POM/Gradle 元数据、两个插件实现和插件标记。独立消费工程没有 `project` 依赖，也没有手写三方依赖，用于验证实际交付链路。
 
-`./gradlew packageWingLocal` 会将当前版本的 Maven 制品和文档打包为 `build/distributions/WingSDK-0.1.6-dev-local-maven.zip`。本地试接可解压后用 `maven { url = uri("解压目录/maven-repository") }` 作为 Wing 仓库，仍由插件自动维护三方依赖。不要只取其中单个 AAR。
+`./gradlew packageWingLocal` 会将当前版本的 Maven 制品和文档打包为 `build/distributions/WingSDK-0.1.7-dev-local-maven.zip`。本地试接可解压后用 `maven { url = uri("解压目录/maven-repository") }` 作为 Wing 仓库，仍由插件自动维护三方依赖。不要只取其中单个 AAR。
 
 通知权限声明由 Wing 合并，以满足所含广告下载工具的声明要求；Wing 不发起通知权限弹窗，也不以通知授权作为初始化或广告展示的前置条件。宿主自身的通知业务仍由宿主处理。
 
@@ -209,7 +195,7 @@ wingSdk {
 
 只有三方依赖及构建插件已缓存时才加 `--offline`。本地交付 ZIP 不包含第三方厂商完整 Maven 镜像，首次消费仍需要相应仓库可访问。正式 SDK 版本只能修改统一 Wing 版本入口，三方版本仍由维护方管理。
 
-## 0.1.6-dev 交付补充
+## 0.1.7-dev 交付补充
 
 激励/插屏调用 show 时，Wing 会在检查缓存前记录 TopOn 默认场景到达。预加载、查询 ready 不计到达。CP 如果查询未就绪后直接跳过 show，Wing 无法统计那次业务到达。
 

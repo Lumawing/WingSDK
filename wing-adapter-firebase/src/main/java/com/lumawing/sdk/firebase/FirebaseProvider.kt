@@ -13,6 +13,7 @@ class FirebaseProvider : AnalyticsProvider {
     private var analytics: FirebaseAnalytics? = null
     private var userId: String? = null
     override fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit) {
+        DebugDiagnostics.protect(config.firebase.apiKey, config.afKey, config.topOnKey)
         try {
             val existing = FirebaseApp.getApps(application).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
             if (existing != null && (existing.options.applicationId != config.firebase.appId || existing.options.projectId != config.firebase.projectId)) {
@@ -25,7 +26,7 @@ class FirebaseProvider : AnalyticsProvider {
             }
             analytics = FirebaseAnalytics.getInstance(application)
             analytics?.setAnalyticsCollectionEnabled(true); setUserId(userId); complete(null)
-        } catch (_: Exception) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize")) }
+        } catch (failure: Exception) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize", details = if (debug) DebugDiagnostics.exception(failure) else null)) }
     }
     override fun setDebug(enabled: Boolean) = Unit // DebugView is controlled by the device property.
     override fun setUserId(userId: String?) { this.userId = userId; analytics?.setUserId(userId) }

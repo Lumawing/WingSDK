@@ -19,6 +19,23 @@ class RevenueParametersTest {
         provider.observeSubmission { _, _ -> throw IllegalStateException("observer") }
         listener.onSuccess(); listener.onError(50, "details")
     }
+    @Test fun debugPreservesEventDescriptionAndAttributionReasonWithoutExposingSecrets() {
+        val provider = AppsFlyerProvider()
+        var description: String? = null
+        provider.observeSubmissionDetails { _, _, message -> description = message }
+        val listener = provider.submissionListener(event())
+        listener.onError(40, "Request failed token=hidden-value")
+        assertNull(description)
+        provider.diagnosticDebug = true
+        listener.onError(40, "Request failed token=hidden-value")
+        assertTrue(description!!.contains("Request failed"))
+        assertFalse(description!!.contains("hidden-value"))
+        val attribution = provider.attributionFailure("Connection refused apiKey=private-key")
+        assertTrue(attribution.details!!.contains("Connection refused"))
+        assertFalse(attribution.details!!.contains("private-key"))
+        provider.diagnosticDebug = false
+        assertNull(provider.attributionFailure("private reason").details)
+    }
     @Test fun bothStandardEventsPreserveAfRevenueFieldContract() {
         val provider = AppsFlyerProvider()
         for (cumulative in listOf(false, true)) {

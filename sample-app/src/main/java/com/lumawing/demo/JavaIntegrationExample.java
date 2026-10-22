@@ -12,12 +12,12 @@ public final class JavaIntegrationExample {
         WingSDK.setDebugEnabled(false);
         WingSDK.initialize(application);
     }
-    public static WingAd loadRewarded(Activity activity) {
-        WingAd ad = WingSDK.rewarded();
-        ad.load(activity, new WingAdListener() {
-            @Override public void onLoaded() { /* Show later, when the page is ready. */ }
+    /** Invoke at the user's reward action; Wing owns preload, refill and cache cleanup. */
+    public static void showRewarded(Activity activity) {
+        WingSDK.rewarded().show(activity, new WingAdListener() {
+            @Override public void onReward() { /* Grant through the business layer, not the Activity UI. */ }
+            @Override public void onClosed() { /* Resume host flow. */ }
             @Override public void onError(WingError error) { /* Continue host flow using error.getCode(). */ }
         });
-        return ad;
     }
 }

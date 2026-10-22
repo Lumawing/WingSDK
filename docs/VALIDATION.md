@@ -1,8 +1,66 @@
-# WingSDK 开发验证记录
+# WingSDK 验证记录
+
+## 2026-10-22 1.0.0 发行记录
+
+本版按用户授权准备线上应用公测；不重复已由用户确认完成的真机功能测试。运行逻辑与已联调版本保持一致，统一正式版本号、文档、插件和 CP Demo；Demo 日志按构建类型控制。
+
+自动验证的最终结果在 `build/distributions/WingSDK-1.0.0-verification.json`，公测批准在 `build/reports/delivery/public-beta-acceptance.json`，两者绑定提交与制品摘要。CI 的 fixture 包不能批准为线上公测包。当前源码文档不预填构建通过结果。
+
+验证增加实际交付包解压出来的 Java CP Demo，独立消费同包 Maven 仓库并执行 Debug、混淆 Release、Lint。不修改公开接入方式，不回退到源码依赖。
+
+未验证范围见 RELEASE_1.0.0.md；公测批准不代表所有设备、首次归因及两端到账都已重新实测。发行 Tag 在严格验证通过后建立；远程上传由维护方操作，未自动推送 Git 或上传 Maven。
+
+
+## 2026-10-20 文档配套 CP Demo
+
+- 新建独立 `cp-demo` Java 工程，Maven 地址和 0.1.7-dev 版本与 QUICK_START 一致；settings 中的仓库及插件配置直接取自指南。不使用 includeBuild、Wing project 依赖、第三方手工依赖或额外缺失类忽略规则。
+- 根工程用于维护源码，cp-demo 不加入其 settings。单独在 cp-demo 运行 Gradle：`:app:assembleDebug :app:assembleRelease :app:lintDebug`，BUILD SUCCESSFUL，3 分 11 秒、91 项任务执行。
+- Wing 插件依赖清单确认六个运行模块均为 `com.lumawing:*:0.1.7-dev`；真实配置由插件正常拉取，不指定 fixture 或本地快照。
+- 生成 Debug APK 与未签名混淆 Release APK。线上 0.1.7-dev 的原七项缺失类及 AF/TaurusX 元数据警告如实保留，不代表本地 0.1.8-dev 修复失效。Lint 无错误，仍有 Demo 文案、启动页、图标及 ChromeOS ABI 提示。
+- 初始化、激励/插屏、开屏启动页、归因监听和预留事件接口对应本地指南；完整配置在可选诊断页面。用户明确不再逐项真机测试，本轮没有安装、启动或操作手机。
+- 此验证仅针对 CP 工程的构建与依赖消费，不冒充新的广告、归因或到账实测。飞书正文未能读取，本轮没有修改或声称同步飞书指南。
+- 新 APK 位于 `cp-demo/app/build/outputs/apk/debug/app-debug.apk`；旧 0.1.8-dev 交付 ZIP 和上传目录未修改。
+
+## 2026-10-20 0.1.8-dev 收尾（当前状态）
+
+以下旧版本条目为历史记录；七项缺失类型的当前结论以本节及 VENDOR_OPTIONAL_TYPES.md 为准。
+
+- 七项可选类型完成精确规则处理和四项回归测试，未补造类型、引入 Billing 或改变供应商版本。
+- `python3 scripts/verify_delivery.py --strict-release` 通过：139 项测试（core 118、AF 7、TopOn 12、插件 2），零失败、错误或跳过；Demo Debug/混淆 Release、Lint、制品扫描及独立 Java CP 从 ZIP 消费的 Debug/混淆 Release 通过。
+- R8 未处理缺失类清单为空；AF/TaurusX 的两项 Kotlin companion 元数据提示及 Demo 已有 ChromeOS ABI 提示保留。报告为 `build/distributions/WingSDK-0.1.8-dev-verification.json`。
+- 用户明确确认真机功能已测试完成，要求停止逐项测试。本轮停止后不再重复播放广告或重新执行 AF 后台测试；临时 Firebase/FA 日志属性已恢复，持续 logcat 已停止。手机保留 0.1.8-dev Debug Demo。
+- 停止前已观察：覆盖升级保留 seen/balance/outbox 数据；实际混淆 Release 的测试签名副本初始化 READY，激励展示、奖励、关闭各一次，Firebase 收益交接和 AF 事件应答正常。插屏及开屏出现无填充时正常返回错误，未崩溃。这些观察不代表全部广告源成功填充。
+- 归因展示为已有 NON_ORGANIC 缓存，本轮没有证明新的安装归因；真实累计低于 0.01 USD，未观察到本轮 001 触发，也未核验 Firebase 后台最终到账。算法由自动测试覆盖。用户已有功能测试结论单独记录，不伪造平台回执。
+- 本轮未完成 API 24 / 16 KB 系统运行验证。仅静态检查不能代替系统兼容性结论；遵照用户要求不继续设备测试或下载模拟器镜像。
+- 已生成新 0.1.8-dev 上传目录，未执行远程上传、提交、推送或发行 Tag。线上已核验版本仍为 0.1.7-dev。当前是开发版交付验证通过，不把它自动标记为正式版发布通过。
+
+
+
+## 2026-10-20 静态 Maven 仓库联调
+
+用户手工将 0.1.7-dev Maven 文件上传至 `https://wing-maven.cn-sh2.ufileos.com/`。本轮没有获取上传凭据或执行远程写入。
+
+- 匿名 GET/HEAD 测试文件返回 200；HTTPS 证书验证正常。
+- 从已校验 SHA-256 的交付 ZIP 获取清单，通过公开地址读取全部 160 个文件，逐字节比较全部一致，覆盖运行库、插件、插件标记和元数据。
+- 独立 Java CP 工程指定该 HTTPS 仓库、显式禁用认证，执行 `:app:clean :app:assembleDebug` 成功，14 秒、37 个任务执行。Gradle 日志确认使用线上仓库；既有第三方依赖缓存允许复用，构建使用此前合法产品快照，没有重新测试后台配置接口。
+- 报告：`build/reports/delivery/remote-maven-0.1.7-dev.json`；构建日志：`remote-consumer-0.1.7-dev.log`。
+- 本轮只验证仓库下载与 Debug 消费构建；不重复此前混淆 Release 或真机验收。原有 7 个缺失类型及正式验收条件仍未解决，不标记生产发布通过。
+
+
+## 2026-10-20 0.1.7-dev 发布准备
+
+- AF 延迟启动改为有效的前台 Activity 上下文，后台完成配置时等待恢复前台；自动测试覆盖首次恢复前后、已暂停/销毁 Activity 和只启动一次。尚未将本轮代码的真机首启动归因标记为通过。
+- 归因允许较新的 provider 结果修正已有状态，过期回调和缓存不能覆盖平台结果；相同业务结果不重复通知，但更新时间戳/来源。
+- Android/插件自动测试共 135 项（core 118、AF 7、TopOn 8、插件 2），无失败、错误或跳过；额外 6 项 Python 发布门禁测试通过。Demo Debug/混淆 Release、Lint 检查通过，Demo 保留已有 ChromeOS ABI 警告。
+- 可配置 Maven 发布已在本地 file 仓库演练成功；CP 示例共用单个 wingSdkVersion。没有上传到远程仓库，HTTPS 认证及服务端不可变版本仍需仓库实际配置后验证。
+- OkHttp 的 9 个可选 TLS 类型依据上游规则作精确忽略。R8 仍报告 7 个 Pangle/Kwai 缺失类型，正式发布条件未满足；AF/TaurusX Kotlin 元数据提示保留。
+- 独立 Java CP 工程使用实际 ZIP 解压出的 Maven 仓库，Debug/混淆 Release 均编译通过；严格发布检查按预期因上述 7 个缺失类型失败，开发检查通过。当前交付脚本及独立 CP 工程验证的具体结果见 build/distributions/WingSDK-0.1.7-dev-verification.json。正式版本需要干净提交、Tag、严格验证和匹配制品的运行验收记录；本轮未提交、推送或创建 Tag。
+- 收益算法、缓存事件用户身份策略均未调整。本轮没有新增广告播放或平台到账测试，历史 Demo 测试不能替代当前混淆正式包验收。
+
 
 ## 2026-10-19 0.1.6-dev 交付优化
 
-本节为最新状态，下方审查及旧版本记录保留作历史。按用户要求不修改缓存事件用户身份，不改变标准事件业务口径，不运行真机测试。
+本节为历史状态，下方审查及旧版本记录保留作历史。按用户要求不修改缓存事件用户身份，不改变标准事件业务口径，不运行真机测试。
 
 ### 已完成的调整
 

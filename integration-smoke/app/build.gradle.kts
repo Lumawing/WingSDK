@@ -1,6 +1,6 @@
 plugins {
     id("com.android.application") version "8.10.1"
-    id("com.lumawing.sdk") version "0.1.6-dev"
+    id("com.lumawing.sdk")
 }
 android {
     namespace = "com.lumawing.consumer"

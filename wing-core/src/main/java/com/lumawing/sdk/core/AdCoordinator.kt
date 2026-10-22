@@ -38,8 +38,8 @@ internal class AdCoordinator(
         config()?.placements?.filter { it.type == WingAdType.REWARDED || it.type == WingAdType.INTERSTITIAL }?.forEach { placement ->
             val slot = slot(placement)
             if (!slot.started) try { slot.start(activity) }
-            catch (_: Exception) { diagnose(error(WingErrorCode.AD_LOAD_FAILED, "preload")) }
-            catch (_: LinkageError) { diagnose(error(WingErrorCode.MODULE_NOT_INCLUDED, "preload")) }
+            catch (_: Exception) { diagnose(DebugDiagnostics.adError(error(WingErrorCode.AD_LOAD_FAILED, "preload"), placement.type, "preload", placement)) }
+            catch (_: LinkageError) { diagnose(DebugDiagnostics.adError(error(WingErrorCode.MODULE_NOT_INCLUDED, "preload"), placement.type, "preload", placement)) }
         }
     }
     fun reconcile() {
@@ -83,6 +83,7 @@ internal class AdCoordinator(
         fun ready(): Boolean = !disposed && !retired && delegate?.getAvailability()?.ready == true
         fun start(activity: Activity) {
             if (started) return
+            trace("stage=ad.preload type=${placement.type.wireName} placement_ref=${DebugDiagnostics.reference(placement.id)} placement_suffix=${DebugDiagnostics.suffix(placement.id)}")
             val ad = delegate ?: provider.create(placement, paid).also { delegate = it }
             started = true
             loadOwner = WeakReference(activity)
@@ -91,12 +92,13 @@ internal class AdCoordinator(
                     override fun onLoaded() = dispatch {
                         if (disposed || delegate !== ad) return@dispatch
                         if (placement.type == WingAdType.APP_OPEN) started = false
-                        trace("stage=ad.cache type=${placement.type.wireName} event=loaded")
+                        trace("stage=ad.cache type=${placement.type.wireName} placement_ref=${DebugDiagnostics.reference(placement.id)} event=loaded")
                         complete(null)
                     }
                     override fun onError(error: WingError) = dispatch {
                         if (disposed || delegate !== ad) return@dispatch
                         if (placement.type == WingAdType.APP_OPEN) { started = false; dispose(this@Slot) }
+                        trace("stage=ad.cache type=${placement.type.wireName} placement_ref=${DebugDiagnostics.reference(placement.id)} event=failed code=${error.code}")
                         diagnose(error); complete(error)
                     }
                 })
@@ -117,13 +119,20 @@ internal class AdCoordinator(
             done = true; main.removeCallbacks(timeout); slot.waiters.remove(this)
             if (slot.placement.type == WingAdType.APP_OPEN && slot.waiters.isEmpty() &&
                 problem?.error in setOf(WingErrorCode.AD_LOAD_TIMEOUT, WingErrorCode.AD_REQUEST_CANCELED) && active?.slot !== slot) dispose(slot)
-            if (problem == null) safe { listener.onLoaded() } else deliver(listener, problem)
+            if (problem == null) safe { listener.onLoaded() }
+            else deliver(listener, DebugDiagnostics.adError(problem, slot.placement.type, "load", slot.placement))
         }
     }
     private inner class Handle(val type: WingAdType, val selected: WingAdPlacement?) : WingAd {
         @Volatile private var closed = false
         @Volatile private var bound: WingAdPlacement? = null
         var displayOwner: WeakReference<Activity>? = null
+        private fun contextual(problem: WingError, operation: String, chosen: WingAdPlacement? = null): WingError {
+            // Use the attempted placement even if validation fails before the handle binds.
+            // Missing/ambiguous defaults must never borrow an unrelated placement's ID.
+            val placement = chosen ?: bound ?: selected ?: config()?.placements?.singleOrNull { it.type == type }
+            return DebugDiagnostics.adError(problem, type, operation, placement)
+        }
         private fun resolve(requireModule: Boolean = true): WingAdPlacement {
             if (!supported(type)) fail(WingErrorCode.AD_TYPE_UNSUPPORTED, "ads")
             if (closed || stopped) fail(WingErrorCode.AD_REQUEST_CANCELED, "ads")
@@ -136,16 +145,17 @@ internal class AdCoordinator(
         }
         override fun getAvailability(): WingAdAvailability {
             var configured = false
+            var chosen: WingAdPlacement? = null
             return try {
-                val chosen = resolve(requireModule = false)
+                chosen = resolve(requireModule = false)
                 configured = true
                 if (!moduleReady()) fail(WingErrorCode.MODULE_NOT_READY, "ads")
                 // A synchronous vendor query is a main-thread operation. Background callers get a conservative answer.
                 val ready = Looper.myLooper() == Looper.getMainLooper() && !showing && slots[Key(chosen.id, chosen.type)]?.ready() == true
-                WingAdAvailability(true, ready, if (ready) null else error(WingErrorCode.AD_NOT_READY))
-            } catch (e: WingFailure) { WingAdAvailability(configured, false, e.wingError) }
-            catch (_: Exception) { WingAdAvailability(true, false, error(WingErrorCode.AD_NOT_READY)) }
-            catch (_: LinkageError) { WingAdAvailability(true, false, error(WingErrorCode.MODULE_NOT_INCLUDED)) }
+                WingAdAvailability(true, ready, if (ready) null else contextual(error(WingErrorCode.AD_NOT_READY), "availability", chosen))
+            } catch (e: WingFailure) { WingAdAvailability(configured, false, contextual(e.wingError, "availability", chosen)) }
+            catch (_: Exception) { WingAdAvailability(true, false, contextual(error(WingErrorCode.AD_NOT_READY), "availability", chosen)) }
+            catch (_: LinkageError) { WingAdAvailability(true, false, contextual(error(WingErrorCode.MODULE_NOT_INCLUDED), "availability", chosen)) }
         }
         override fun load(activity: Activity, listener: WingAdListener) = dispatch {
             var waiter: Waiter? = null
@@ -156,37 +166,38 @@ internal class AdCoordinator(
                 val slot = slot(chosen)
                 // Never replace a delegate underneath a playing ad. AutoAd can refill internally.
                 if (active?.slot === slot) fail(WingErrorCode.AD_ALREADY_SHOWING, "ads")
-                trace("stage=ad.load type=${type.wireName}")
+                trace("stage=ad.load type=${type.wireName} placement_ref=${DebugDiagnostics.reference(chosen.id)}")
                 if (slot.ready()) { safe { listener.onLoaded() }; return@dispatch }
                 waiter = Waiter(this, slot, activity, listener).also {
                     slot.waiters.add(it)
                     main.postDelayed(it.timeout, if (type == WingAdType.APP_OPEN) 6_000 else 30_000)
                 }
                 slot.start(activity)
-            } catch (e: WingFailure) { waiter?.finish(e.wingError) ?: deliver(listener, e.wingError) }
-            catch (_: Exception) { val e = error(WingErrorCode.AD_LOAD_FAILED); waiter?.finish(e) ?: deliver(listener, e) }
-            catch (_: LinkageError) { val e = error(WingErrorCode.MODULE_NOT_INCLUDED); waiter?.finish(e) ?: deliver(listener, e) }
+            } catch (e: WingFailure) { waiter?.finish(e.wingError) ?: deliver(listener, contextual(e.wingError, "load")) }
+            catch (_: Exception) { val e = error(WingErrorCode.AD_LOAD_FAILED); waiter?.finish(e) ?: deliver(listener, contextual(e, "load")) }
+            catch (_: LinkageError) { val e = error(WingErrorCode.MODULE_NOT_INCLUDED); waiter?.finish(e) ?: deliver(listener, contextual(e, "load")) }
         }
         override fun show(activity: Activity, container: ViewGroup?, listener: WingAdListener) = dispatch {
             var session: Session? = null
+            var chosen: WingAdPlacement? = null
             try {
-                val chosen = resolve()
+                chosen = resolve()
                 if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) fail(WingErrorCode.ACTIVITY_INVALID, "ads")
                 if (showing) fail(WingErrorCode.AD_ALREADY_SHOWING, "ads")
                 if (type == WingAdType.APP_OPEN && container != null) validateContainer(activity, container)
                 // Arrival is a business display attempt, never preload/readiness polling.
                 try { provider.enterScenario(chosen) }
-                catch (_: Exception) { diagnose(error(WingErrorCode.AD_SCENARIO_REPORT_FAILED)) }
-                catch (_: LinkageError) { diagnose(error(WingErrorCode.AD_SCENARIO_REPORT_FAILED)) }
+                catch (_: Exception) { diagnose(contextual(error(WingErrorCode.AD_SCENARIO_REPORT_FAILED), "show", chosen)) }
+                catch (_: LinkageError) { diagnose(contextual(error(WingErrorCode.AD_SCENARIO_REPORT_FAILED), "show", chosen)) }
                 val slot = slots[Key(chosen.id, chosen.type)] ?: fail(WingErrorCode.AD_NOT_READY, "ads")
                 if (!slot.ready()) fail(WingErrorCode.AD_NOT_READY, "ads")
                 bound = chosen; displayOwner = WeakReference(activity)
                 session = Session(slot, listener).also { active = it; sessions.add(it) }
-                trace("stage=ad.show type=${type.wireName}")
+                trace("stage=ad.show type=${type.wireName} placement_ref=${DebugDiagnostics.reference(chosen.id)}")
                 slot.delegate!!.show(activity, container, session)
-            } catch (e: WingFailure) { session?.abort(e.wingError) ?: deliver(listener, e.wingError) }
-            catch (_: Exception) { session?.abort(error(WingErrorCode.AD_SHOW_FAILED)) ?: deliver(listener, error(WingErrorCode.AD_SHOW_FAILED)) }
-            catch (_: LinkageError) { session?.abort(error(WingErrorCode.AD_SHOW_FAILED)) ?: deliver(listener, error(WingErrorCode.AD_SHOW_FAILED)) }
+            } catch (e: WingFailure) { session?.abort(e.wingError) ?: deliver(listener, contextual(e.wingError, "show", chosen)) }
+            catch (_: Exception) { session?.abort(error(WingErrorCode.AD_SHOW_FAILED)) ?: deliver(listener, contextual(error(WingErrorCode.AD_SHOW_FAILED), "show", chosen)) }
+            catch (_: LinkageError) { session?.abort(error(WingErrorCode.AD_SHOW_FAILED)) ?: deliver(listener, contextual(error(WingErrorCode.AD_SHOW_FAILED), "show", chosen)) }
         }
         override fun close() = dispatch {
             if (closed) return@dispatch
@@ -229,7 +240,9 @@ internal class AdCoordinator(
         override fun onError(error: WingError) = dispatch { abort(error) }
         fun abort(problem: WingError) {
             if (stopped || ended) return
-            failed = true; finish(); listener?.let { deliver(it, problem) }; release()
+            failed = true; finish()
+            listener?.let { deliver(it, DebugDiagnostics.adError(problem, slot.placement.type, "show", slot.placement)) }
+            release()
         }
         private fun finish() {
             ended = true

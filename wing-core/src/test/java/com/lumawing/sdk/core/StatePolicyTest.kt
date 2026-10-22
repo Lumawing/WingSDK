@@ -23,11 +23,16 @@ class StatePolicyTest {
         assertFalse(StatePolicy.acceptAttribution(unknown, unknown))
         assertTrue(StatePolicy.acceptAttribution(unknown, WingAttributionResult(WingAttributionStatus.ORGANIC)))
     }
-    @Test fun repeatedCachedAttributionIsNotNotifiedAgain() {
+    @Test fun providerSupersedesCacheEvenWhenBusinessValuesMatch() {
         val cached = WingAttributionResult(WingAttributionStatus.NON_ORGANIC, "test-source", "test-campaign", "cache", 1)
-        assertFalse(StatePolicy.acceptAttribution(cached, cached.copy(source = "provider", timestamp = 2)))
+        assertTrue(StatePolicy.acceptAttribution(cached, cached.copy(source = "provider", timestamp = 2)))
     }
-    @Test fun ordinaryCallbacksCannotChangeConfirmedInstallClassification() {
-        assertFalse(StatePolicy.acceptAttribution(WingAttributionResult(WingAttributionStatus.NON_ORGANIC), WingAttributionResult(WingAttributionStatus.ORGANIC)))
+    @Test fun latestProviderResultCanCorrectEitherClassificationButCacheCannot() {
+        val current = WingAttributionResult(WingAttributionStatus.ORGANIC, source = "provider", timestamp = 10)
+        val next = current.copy(status = WingAttributionStatus.NON_ORGANIC, timestamp = 11)
+        assertTrue(StatePolicy.acceptAttribution(current, next))
+        assertTrue(StatePolicy.acceptAttribution(next, current.copy(timestamp = 12)))
+        assertFalse(StatePolicy.acceptAttribution(next, current))
+        assertFalse(StatePolicy.acceptAttribution(current, next.copy(source = "cache", timestamp = 100)))
     }
 }

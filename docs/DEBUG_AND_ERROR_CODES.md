@@ -139,3 +139,60 @@ Android 错误映射依据锁定的 TopOn 6.6.22.3 ErrorCode 常量，不能套�
 ## 验收
 
 独立 Demo 分别验证 Debug 开启、关闭及初始化前后切换。关闭时逐项触发配置错误、缺广告位、无填充和非标准占位接口，Wing 日志正文必须只有上述代码。打开时检查计算过程和三方可控调试信息，并确认 Wing 日志始终不含完整 Key。其余厂商开关及实际日志输出仍需真机确认，无法保证关闭独立厂商日志。
+
+## 在 Android Studio 定位广告、归因和事件问题
+
+Demo 自动开启 Debug。安装最新 Debug APK，在 Logcat 选中手机，先使用：
+
+```text
+package:com.xyzytest.testtesttest tag:WingSDK
+```
+
+新版 Wing 错误日志带 `diagnostic` 和 `part`。同一次诊断的长错误会分段输出，保留第三方回调提供的全部子错误，不因 Logcat 单条长度限制丢掉尾部。按同一个 `diagnostic` 编号查看全部分段；Debug 关闭后仍只有 `WING-nnnn`。
+
+### 广告加载
+
+Wing 自身的广告校验错误（如 `WING-3001`、`WING-3003`、`WING-3012`）也包含 `type`、`operation`、`placement_ref` 和 `placement_suffix`，例如：
+
+```text
+WING-3003 diagnostic=41 part=1/1 module=ads stage=validate type=interstitial operation=show placement_ref=24d108bfe99f placement_suffix=***4969b8
+```
+
+`operation=load` / `show` / `availability` 分别表示加载、展示和可用状态查询；查询只返回错误对象，不主动刷日志。未配置、同类型多广告位未指定或尚无配置时，无法确定的广告位标记为 `unresolved`，但仍标明调用的广告类型。Debug 关闭后日志依旧只输出错误码。
+
+`stage=ad.preload` / `stage=ad.cache` 标明 `type`、`placement_ref`；`placement_suffix` 是广告位 ID 的末六位，用于与后台比对。`placement_ref` 是稳定摘要，用于关联同一个广告位的请求和错误。
+
+TopOn 错误包括 `vendor_code`、`vendor_message`、`platform_code`、`platform_message` 和 `vendor_full_error`。后者来自 `AdError.getFullErrorInfo()`：当平台提供广告源明细时，可查看每个 `network_name`、`network_firm_id`、`platformCode`、`platformMSG`。广告源 ID 脱敏为稳定摘要；未提供的子码显示 `not_provided`，不猜测。
+
+`type=rewarded` 是激励，`interstitial` 是插屏，`app_open` 是开屏。顶层 4001 表示该次请求未填充；要按下面各广告源的具体原因排查。没有明细时再查看厂商原生 Tag，Wing 无法生成第三方没有返回的内部错误。
+
+### AF 归因与事件
+
+- `stage=attribution.result`：当前归因状态。
+- `stage=attribution`：AF 安装归因失败的脱敏描述。此回调没有独立数字错误码，显示 `vendor_code=not_provided`。
+- `stage=revenue.handoff`：Wing 已调用第三方事件接口，包含事件名及 `event_id`，不代表服务端到账。
+- `stage=revenue.vendor_request`：AF 请求失败，包含 `vendor_code` 和脱敏后的 `vendor_message`。
+- `stage=revenue.vendor_ack`：AF 请求成功回调，可按 `event_id` 对应提交记录。
+- `stage=revenue.uncertain`：调用第三方时出现异常，包含脱敏异常原因；维持原有隔离策略，不增加盲目重发。
+
+AF 的回调可能来自提交后的一段时间，应按 `event_id` 关联，而不是仅按相邻日志判断。非标准事件仍未实现，只返回 `WING-6001`，没有真实发送请求或子错误。
+
+### Firebase 原生日志与 DebugView
+
+Firebase `logEvent()` 没有逐条服务端成功/失败回调。Wing 对其移交日志标注 `acknowledgement=unavailable`，只记录已调用和可捕获的同步异常。
+
+在 Logcat 中去掉 `tag:WingSDK`，保留包名，可一起看 Firebase 的 `FA` / `FA-SVC` 和其他三方 Tag。需要 DebugView 时，在终端执行：
+
+```sh
+adb shell setprop debug.firebase.analytics.app com.xyzytest.testtesttest
+```
+
+然后操作 Demo，并在 Firebase 控制台 DebugView 检查。调试完成恢复：
+
+```sh
+adb shell setprop debug.firebase.analytics.app .none.
+```
+
+Wing 的诊断会隐藏已知 Key、常见凭据字段、设备标识、邮箱和 URL；不要直接把三方原生日志整份公开。DebugView 的设备设置与 Wing Debug 开关相互独立。
+
+参考：[TopOn 完整错误信息](https://help.toponad.net/cn/docs/qYfOSS)、[AF 请求错误回调](https://dev.appsflyer.com/hc/docs/android-sdk-reference-appsflyerrequestlistener)、[Firebase DebugView](https://firebase.google.com/docs/analytics/debugview)。

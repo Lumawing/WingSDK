@@ -1,0 +1,30 @@
+import org.gradle.api.publish.PublishingExtension
+import org.gradle.api.publish.maven.tasks.PublishToMavenRepository
+import org.gradle.api.credentials.PasswordCredentials
+
+// Shared by the Android libraries and both Gradle plugin builds.
+def address = providers.gradleProperty('wingPublishUrl').orElse(providers.environmentVariable('WING_MAVEN_URL')).orNull
+if (address != null) {
+    def target = new URI(address)
+    if (!(target.scheme in ['https', 'file']) || target.userInfo != null || target.query != null || target.fragment != null) {
+        throw new GradleException('Wing publishing requires an HTTPS repository without embedded credentials (file is allowed for local staging).')
+    }
+    extensions.getByType(PublishingExtension).repositories.maven {
+            name = 'wingRemote'
+            url = target
+            if (target.scheme == 'https') credentials(PasswordCredentials)
+    }
+    tasks.withType(PublishToMavenRepository).configureEach {
+        doFirst {
+            if (repository.name == 'wingRemote' && target.scheme == 'https') {
+                // Every remote entry point is gated, including direct Gradle publish tasks.
+                def home = rootProject.name == 'wing-gradle-plugin' ? rootProject.projectDir.parentFile : rootProject.projectDir
+                def result = project.exec {
+                    workingDir home
+                    commandLine 'python3', new File(home, 'scripts/check_release.py').absolutePath
+                }
+                result.assertNormalExitValue()
+            }
+        }
+    }
+}

@@ -14,7 +14,10 @@ object StatePolicy {
     }
     fun acceptAttribution(current: WingAttributionResult, candidate: WingAttributionResult): Boolean {
         if (candidate.status == WingAttributionStatus.UNKNOWN) return false
-        if (current.status != WingAttributionStatus.UNKNOWN && candidate.status != current.status) return false
-        return current.status != candidate.status || current.mediaSource != candidate.mediaSource || current.campaign != candidate.campaign
+        if (current.status == WingAttributionStatus.UNKNOWN) return true
+        if (candidate.source == "cache") return false
+        if (current.source == "provider" && candidate.source != "provider") return false
+        if (current.source == "provider" && candidate.timestamp < current.timestamp) return false
+        return true
     }
 }

@@ -11,6 +11,7 @@ gradlePlugin {
     }
 }
 publishing { repositories { maven { name = "wingLocal"; url = uri(rootDir.resolve("../build/maven-repository")) } } }
+apply(from = rootDir.resolve("../gradle/wing-publish.gradle"))
 tasks.processResources {
     inputs.property("sdkVersion", project.version.toString())
     filesMatching("wing-release.properties") { expand("sdkVersion" to project.version.toString()) }

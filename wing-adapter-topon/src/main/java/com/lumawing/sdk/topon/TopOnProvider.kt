@@ -22,11 +22,12 @@ class TopOnProvider : AdsProvider {
     private var rewardInitialized = false
     private var interstitialInitialized = false
     override fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit) {
+        DebugDiagnostics.protect(config.topOnKey, config.afKey, config.firebase.apiKey)
         this.application = application
         setDebug(debug)
         ATSDK.init(application, config.topOnId, config.topOnKey, null, object : ATSDKInitListener {
             override fun onSuccess() { complete(null) }
-            override fun onFail(message: String?) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, "topon", "initialize", true)) }
+            override fun onFail(message: String?) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, "topon", "initialize", true, if (this@TopOnProvider.debug) DebugDiagnostics.sanitize(message) else null)) }
         })
     }
     override fun setDebug(enabled: Boolean) {
@@ -108,8 +109,7 @@ private class TopOnAd(val placement: WingAdPlacement,
     fun loaded() { if (!closed) loadListener?.onLoaded() }
     fun failed(error: AdError) { if (!closed) loadListener?.onError(TopOnErrors.load(error.code, detail(error))) }
     private fun detail(error: AdError?): String? = if (debug() && error != null) {
-        fun clean(value: String?) = value?.takeIf { it.matches(Regex("[A-Za-z0-9._-]{1,64}")) } ?: "unavailable"
-        "vendor_code=${clean(error.code)} platform_code=${clean(error.platformCode)}"
+        TopOnDiagnostics.details(placement, error)
     } else null
     override fun load(activity: Activity, listener: WingAdListener) {
         check(!closed)

@@ -26,15 +26,47 @@ class AdCoordinatorTest {
     private lateinit var coordinator: AdCoordinator
     private lateinit var vendor: Vendor
     private lateinit var activity: Activity
+    private val diagnostics = mutableListOf<WingError>()
     @Before fun setup() {
         vendor = Vendor()
-        coordinator = AdCoordinator(vendor, { config }, { moduleReady }, {}, {}, {})
+        coordinator = AdCoordinator(vendor, { config }, { moduleReady }, {}, diagnostics::add, {})
         activity = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
     }
     @After fun cleanup() { coordinator.shutdown() }
     private fun handle(type: WingAdType = WingAdType.REWARDED) = coordinator.create(type, null)
     private fun filled(type: WingAdType = WingAdType.REWARDED): WingAd = handle(type).also {
         it.load(activity, Events()); vendor.ads.last().fill()
+    }
+    @Test fun directShowValidationReportsTheAttemptedTypeAndPlacementBeforeBinding() {
+        for (placement in config.placements) {
+            var callback: WingError? = null
+            handle(placement.type).show(activity, object : WingAdListener {
+                override fun onError(error: WingError) { callback = error }
+            })
+            val problem = diagnostics.last()
+            assertEquals(WingErrorCode.AD_NOT_READY, problem.error)
+            assertEquals("validate", problem.stage)
+            assertEquals(problem, callback)
+            assertTrue(problem.details!!.contains("type=${placement.type.wireName} operation=show"))
+            assertTrue(problem.details!!.contains("placement_ref=${DebugDiagnostics.reference(placement.id)}"))
+            assertTrue(problem.details!!.contains("placement_suffix=${DebugDiagnostics.suffix(placement.id)}"))
+        }
+        assertTrue(vendor.ads.isEmpty()) // Diagnostics must not start loading or consume a cache.
+    }
+    @Test fun missingAndAmbiguousPlacementsDoNotReportAnotherSlotsIdentity() {
+        config = config.copy(placements = listOf(reward, reward.copy(id = "second-reward")))
+        handle(WingAdType.APP_OPEN).load(activity, Events())
+        assertEquals(WingErrorCode.AD_TYPE_NOT_CONFIGURED, diagnostics.last().error)
+        assertTrue(diagnostics.last().details!!.contains("type=app_open operation=load placement_ref=unresolved"))
+        handle().show(activity, Events())
+        assertEquals(WingErrorCode.AD_PLACEMENT_AMBIGUOUS, diagnostics.last().error)
+        assertTrue(diagnostics.last().details!!.contains("type=rewarded operation=show placement_ref=unresolved"))
+    }
+    @Test fun readinessQueryIncludesContextWithoutEmittingALog() {
+        val state = handle(WingAdType.INTERSTITIAL).getAvailability()
+        assertEquals(WingErrorCode.AD_NOT_READY, state.error?.error)
+        assertTrue(state.error!!.details!!.contains("type=interstitial operation=availability"))
+        assertTrue(diagnostics.isEmpty())
     }
     @Test fun sceneArrivalCountsDisplayAttemptsIncludingCacheMissButNeverQueriesOrLoads() {
         val ad = handle(); val events = Events()
@@ -81,6 +113,47 @@ class AdCoordinatorTest {
         assertEquals(listOf(WingErrorCode.AD_PLACEMENT_AMBIGUOUS), events.errors)
         val selected = coordinator.create(WingAdType.REWARDED, config.placements.last())
         vendor.ads.last().fill(); assertTrue(selected.getAvailability().ready)
+    }
+    @Test fun temporaryHandlesShowAutoCachesWithoutManualLoadOrClose() {
+        coordinator.preload(activity)
+        for (type in listOf(WingAdType.REWARDED, WingAdType.INTERSTITIAL)) {
+            val index = if (type == WingAdType.REWARDED) 0 else 1
+            val ad = vendor.ads[index]
+            ad.fill()
+            val first = Events()
+            handle(type).show(activity, first)
+            ad.showListener!!.onClosed()
+            // A delayed reward belongs to this display even without a retained client handle.
+            if (type == WingAdType.REWARDED) ad.showListener!!.onReward()
+            assertEquals(1, first.closed)
+            assertEquals(if (type == WingAdType.REWARDED) 1 else 0, first.rewards)
+            ad.fill()
+            val next = Events()
+            handle(type).show(activity, next)
+            ad.showListener!!.onClosed()
+            assertEquals(1, next.closed)
+            assertEquals(2, ad.shows)
+            assertEquals(1, ad.loads)
+            assertEquals(0, ad.closes)
+        }
+    }
+    @Test fun directShowCacheMissDoesNotShowAutomaticallyWhenCacheFills() {
+        coordinator.preload(activity)
+        val events = Events()
+        handle().show(activity, events)
+        assertEquals(listOf(WingErrorCode.AD_NOT_READY), events.errors)
+        vendor.ads[0].fill()
+        assertEquals(0, events.loaded)
+        assertEquals(0, vendor.ads[0].shows)
+        handle().show(activity, Events())
+        assertEquals(1, vendor.ads[0].shows)
+    }
+    @Test fun loadedSplashIsDisposedOnOwnerDestructionWithoutManualClose() {
+        filled(WingAdType.APP_OPEN)
+        coordinator.activityDestroyed(activity)
+        assertEquals(1, vendor.ads.single().closes)
+        assertEquals(0, vendor.ads.single().shows)
+        assertFalse(handle(WingAdType.APP_OPEN).getAvailability().ready)
     }
     @Test fun callerTimeoutDoesNotDestroyAutoCacheAndLateFillCanServeANewWaiter() {
         val first = handle(); val old = Events(); first.load(activity, old)

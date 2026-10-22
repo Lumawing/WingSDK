@@ -154,9 +154,9 @@ class RevenueLedger(context: Context, private val diagnostic: (WingError) -> Uni
                     diagnostic(WingError(if (delay == null) WingErrorCode.REVENUE_RETRY_EXHAUSTED else WingErrorCode.REVENUE_HANDOFF_FAILED,
                         target, "revenue.preflight", delay != null, "attempt=${attempts + 1} event=${event.reportingId}"))
                     continue
-                } catch (_: Exception) {
+                } catch (failure: Exception) {
                     db.execSQL("UPDATE outbox SET state='uncertain' WHERE id=?", arrayOf(id))
-                    diagnostic(WingError(WingErrorCode.REVENUE_HANDOFF_FAILED, target, "revenue.uncertain", details = "event=${event.reportingId}"))
+                    diagnostic(WingError(WingErrorCode.REVENUE_HANDOFF_FAILED, target, "revenue.uncertain", details = "event=${event.name} event_id=${event.reportingId} cause=${DebugDiagnostics.exception(failure)}"))
                     continue
                 }
                 // Keep deletion outside the vendor try: a storage failure must not cause a replay.

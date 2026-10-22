@@ -1,6 +1,7 @@
 package com.lumawing.sdk.appsflyer
 
 import android.app.Application
+import android.app.Activity
 import com.appsflyer.*
 import com.appsflyer.attribution.AppsFlyerRequestListener
 import com.lumawing.sdk.api.*
@@ -10,47 +11,63 @@ class AppsFlyerProvider : AttributionProvider {
     override val id = "appsflyer"
     private val sdk get() = AppsFlyerLib.getInstance()
     private var application: Application? = null
-    private var started = false
-    @Volatile private var submission: (RevenueEvent, Int?) -> Unit = { _, _ -> }
-    override fun observeSubmission(observer: (RevenueEvent, Int?) -> Unit) { submission = observer }
+    private var initialized = false
+    private val startup = ForegroundStart { sdk.start(it) }
+    @Volatile internal var diagnosticDebug = false
+    @Volatile private var submission: (RevenueEvent, Int?, String?) -> Unit = { _, _, _ -> }
+    override fun observeSubmission(observer: (RevenueEvent, Int?) -> Unit) { submission = { event, code, _ -> observer(event, code) } }
+    override fun observeSubmissionDetails(observer: (RevenueEvent, Int?, String?) -> Unit) { submission = observer }
     private var userId: String? = null
     private var result: (WingAttributionResult) -> Unit = {}
     private var error: (WingError) -> Unit = {}
     override fun observe(onResult: (WingAttributionResult) -> Unit, onError: (WingError) -> Unit) { result = onResult; error = onError }
     override fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit) {
+        initialize(application, config, debug, null, complete)
+    }
+    override fun onForeground(activity: Activity) = startup.onForeground(activity)
+    override fun initialize(application: Application, config: WingConfig, debug: Boolean, activity: Activity?, complete: (WingError?) -> Unit) {
         try {
+            diagnosticDebug = debug
+            DebugDiagnostics.protect(config.afKey, config.firebase.apiKey, config.topOnKey)
             this.application = application
             sdk.setDebugLog(debug)
-            if (!started) {
+            if (!initialized) {
                 sdk.init(config.afKey, object : AppsFlyerConversionListener {
                     override fun onConversionDataSuccess(data: MutableMap<String, Any>?) {
                         val organic = when ((data?.get("af_status") as? String)?.lowercase()) {
                             "organic" -> WingAttributionStatus.ORGANIC
                             "non-organic" -> WingAttributionStatus.NON_ORGANIC
-                            else -> { error(WingError(WingErrorCode.ATTRIBUTION_DATA_INVALID, id)); return }
+                            else -> { error(WingError(WingErrorCode.ATTRIBUTION_DATA_INVALID, id, "attribution", details = if (diagnosticDebug) "reason=unrecognized_af_status" else null)); return }
                         }
                         result(WingAttributionResult(organic, data["media_source"]?.toString(), data["campaign"]?.toString(), "provider", System.currentTimeMillis()))
                     }
-                    override fun onConversionDataFail(message: String?) { error(WingError(WingErrorCode.ATTRIBUTION_REQUEST_FAILED, id, "attribution", true)) }
+                    override fun onConversionDataFail(message: String?) { error(attributionFailure(message)) }
                     override fun onAppOpenAttribution(data: MutableMap<String, String>?) = Unit
                     override fun onAttributionFailure(message: String?) = Unit
                 }, application)
-                setUserId(userId); sdk.start(application); started = true
+                setUserId(userId); initialized = true
             }
-            complete(null)
-        } catch (_: Exception) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize")) }
+            // Config is fetched asynchronously, often after the first onResume. The Activity
+            // context lets AF send the install immediately instead of waiting for another resume.
+            startup.arm(activity) { failure ->
+                complete(failure?.let { WingError(WingErrorCode.MODULE_INIT_FAILED, id, "start",
+                    details = if (diagnosticDebug) DebugDiagnostics.exception(it) else null) })
+            }
+        } catch (failure: Exception) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize", details = if (diagnosticDebug) DebugDiagnostics.exception(failure) else null)) }
     }
-    override fun setDebug(enabled: Boolean) { sdk.setDebugLog(enabled) }
+    override fun setDebug(enabled: Boolean) { diagnosticDebug = enabled; sdk.setDebugLog(enabled) }
     override fun setUserId(userId: String?) { this.userId = userId; sdk.setCustomerUserId(userId.orEmpty()) }
     override fun submit(event: RevenueEvent) {
         val app = application ?: throw RevenueNotSubmittedException()
         sdk.logEvent(app, event.name, revenueParameters(event), submissionListener(event))
     }
+    internal fun attributionFailure(message: String?) = WingError(WingErrorCode.ATTRIBUTION_REQUEST_FAILED, id, "attribution", true,
+        if (diagnosticDebug) "vendor_code=not_provided vendor_message=${DebugDiagnostics.sanitize(message ?: "not_provided")}" else null)
     internal fun submissionListener(event: RevenueEvent): AppsFlyerRequestListener = object : AppsFlyerRequestListener {
-            override fun onSuccess() { runCatching { submission(event, null) } }
+            override fun onSuccess() { runCatching { submission(event, null, null) } }
             override fun onError(code: Int, description: String) {
                 // AF owns its offline/network retries. Never re-enqueue from this callback.
-                runCatching { submission(event, code) }
+                runCatching { submission(event, code, if (diagnosticDebug) DebugDiagnostics.sanitize(description) else null) }
             }
     }
     internal fun revenueParameters(event: RevenueEvent): Map<String, Any> {

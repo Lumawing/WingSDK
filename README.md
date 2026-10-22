@@ -1,8 +1,10 @@
 # WingSDK Android
 
-当前开发版 `0.1.6-dev`，面向外部 CP 的统一 Android SDK。Kotlin 实现，Java/Kotlin 均可调用；三方参数、初始化、广告适配器、归因和标准收益处理由 Wing 维护。
+当前发行版本 `1.0.0`（首轮线上公测），面向外部 CP 的统一 Android SDK。Kotlin 实现，Java/Kotlin 均可调用；三方参数、初始化、广告适配器、归因和标准收益处理由 Wing 维护。
 
-首版代码、独立 Demo 和 Maven 发布任务已建立。当前处于开发联调阶段，真实平台验收状态见 [验证记录](docs/VALIDATION.md)，不能将编译通过视为广告填充、归因或收入到账通过。
+学习 CP 接入请单独打开 [cp-demo](cp-demo/README.md)：与指南统一消费 `1.0.0` Maven 制品，上传前使用交付包内仓库，提供可运行 Java 示例。`sample-app` 保留用于内部源码联调。
+
+首版代码、独立 Demo 和 Maven 发布任务已建立。当前进入首轮线上应用接入公测，真实平台验收状态见 [验证记录](docs/VALIDATION.md)，不能将编译通过视为广告填充、归因或收入到账通过。
 
 ## 已实现
 
@@ -27,13 +29,15 @@
 
 Demo 包名 `com.xyzytest.testtesttest`，产品 `G1017`。首次联网构建读取后台配置，真实快照仅保存在被忽略的 `.wing/` 和构建目录；不要提交这些文件。Debug APK 位于 `sample-app/build/outputs/apk/debug/`，Release 为未签名混淆包。
 
-2026-10-19 已执行 115 项自动测试，Debug/Release 构建和 Lint 通过；Release 仍有厂商缺失类警告。新版运行流程尚未完成真机和平台到账验收。旧 0.1.1 的部分真机成功仅作历史参考，详见 [交付前审查](docs/VALIDATION.md)。`./gradlew packageWingLocal` 生成仅包含当前版本的开发试接 Maven 压缩包，位于 `build/distributions/`；不代表正式发布验收通过。
+2026-10-20 0.1.8-dev 的 139 项 Android/插件自动测试、Demo 与独立 Java CP 工程的 Debug/混淆 Release 构建、Lint 和严格缺失类检查通过；另有此前通过的 6 项发布门禁测试。七个厂商可选类型经过字节码审查和回退测试，采用精确 consumer 规则，详见 [类型审查](docs/VENDOR_OPTIONAL_TYPES.md)。用户确认真机功能已测完，停止重复测试；本轮实际观察与未覆盖范围分开记录于 [验证记录](docs/VALIDATION.md)。`./gradlew packageWingLocal` 生成包含当前版本 Maven 制品、Java Demo 和指南的交付压缩包，位于 `build/distributions/`；不代表正式发布验收通过。
 
 激励和插屏使用 TopOn 官方全自动加载，按广告位共享缓存；CP 控制实际展示，运营无需额外打开全自动加载开关，具体见 [广告接入契约](docs/INTEGRATION.md#广告激励插屏开屏)。
 
-Demo 仅需显式初始化，配置校验通过后自动启动三个平台，再按模块状态调用广告。0.1.6-dev 在创建 SDK 前检查主进程，后台调用自动转到主线程；三方采用默认广告标识符和个性化参数，未增加用户选择流程。Debug 开关与测试广告模式无关；真实请求须使用平台测试设备或对应测试设置。
+Demo 启动时在 Application 中自动开启 Debug 并初始化，Wing 自动获取和校验后台配置。页面实时显示归因结果，并提供激励、插屏、开屏三个播放按钮。Wing 在创建 SDK 前检查主进程，后台调用自动转到主线程；三方采用默认广告标识符和个性化参数，未增加用户选择流程。Debug 开关与测试广告模式无关；真实请求须使用平台测试设备或对应测试设置。
 
 ## CP 接入
+
+第一次接入请看 [Android 接入指南](docs/QUICK_START.md)，包含集成初始化、三种广告、事件上报和归因接口的独立示例。
 
 正式交付采用 Maven 和同版本的两个 Wing 插件：Settings 插件维护依赖仓库入口，App 插件维护运行库、构建参数和依赖检查。CP 填产品 Code 并调用 Wing API，不直接声明 Firebase、AF 或 TopOn 依赖。
 
@@ -41,12 +45,12 @@ Demo 仅需显式初始化，配置校验通过后自动启动三个平台，再
 // app/build.gradle.kts；先按接入指南配置 Wing Maven 和 Settings 插件
 plugins {
     id("com.android.application")
-    id("com.lumawing.sdk") version "0.1.6-dev"
+    id("com.lumawing.sdk") // 版本统一配置在 gradle.properties 的 wingSdkVersion
 }
 wingSdk { productCode.set("G1017") }
 ```
 
-完整步骤、Java/Kotlin 调用及本地 Maven 消费验证见 [接入与构建指南](docs/INTEGRATION.md)。正式 Maven 地址尚未部署，当前仓库可生成完整本地制品。
+完整步骤、Java/Kotlin 调用及本地 Maven 消费验证见 [接入与构建指南](docs/INTEGRATION.md)。`1.0.0` 下载根地址为 `https://wing-maven.cn-sh2.ufileos.com/`，需维护方上传后使用。已上线旧版保持不变。当前发布范围和维护方上传步骤见 [1.0.0 发布说明](docs/RELEASE_1.0.0.md)。
 
 ## 维护边界
 

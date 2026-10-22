@@ -18,6 +18,10 @@ public final class Integration {
             @Override public void onReward() {}
             @Override public void onError(WingError error) {}
         };
+        // Default CP path: automatic cache, no retained handle or manual close.
+        WingSDK.rewarded().show(activity, listener);
+        WingSDK.interstitial().show(activity, listener);
+        // Optional advanced API remains source compatible.
         WingAd reward = WingSDK.rewarded();
         reward.load(activity, listener);
         reward.getAvailability();

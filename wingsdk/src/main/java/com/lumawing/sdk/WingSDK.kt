@@ -5,6 +5,7 @@ import com.lumawing.sdk.api.*
 import com.lumawing.sdk.appsflyer.AppsFlyerProvider
 import com.lumawing.sdk.core.WingEngine
 import com.lumawing.sdk.core.InitializationDispatcher
+import com.lumawing.sdk.core.DebugDiagnostics
 import com.lumawing.sdk.firebase.FirebaseProvider
 import com.lumawing.sdk.topon.TopOnProvider
 import com.lumawing.sdk.wingsdk.BuildConfig
@@ -15,7 +16,7 @@ object WingSDK {
     @Volatile private var engine: WingEngine? = null
     private val initialization = InitializationDispatcher()
     @Volatile private var initialReport = WingInitReport()
-    private var debug = false
+    @Volatile private var debug = false
     private var userId: String? = null
     private val statusListeners = mutableListOf<DeferredStatus>()
     private val attributionListeners = mutableListOf<DeferredAttribution>()
@@ -45,6 +46,8 @@ object WingSDK {
         }
     }
     @JvmStatic fun getStatus(): WingInitReport = engine?.getStatus() ?: initialReport
+    /** Full accepted config, including credentials; null before config is available or when Debug is off. */
+    @JvmStatic fun getDebugConfig(): WingDebugConfig? = engine?.getDebugConfig()
     @JvmStatic fun getAttribution(): WingAttributionResult = engine?.getAttribution() ?: WingAttributionResult()
     @JvmStatic @Synchronized fun addStatusListener(listener: WingStatusListener): WingSubscription {
         return engine?.addStatusListener(listener) ?: DeferredStatus(listener).also {
@@ -58,8 +61,8 @@ object WingSDK {
     }
     @JvmStatic fun getPlacements(type: WingAdType): List<WingAdPlacement> = engine?.placements(type) ?: emptyList()
     @JvmStatic @JvmOverloads fun createAd(type: WingAdType, placement: WingAdPlacement? = null): WingAd =
-        if (type == WingAdType.BANNER || type == WingAdType.NATIVE) NotReadyAd(WingErrorCode.AD_TYPE_UNSUPPORTED)
-        else engine?.createAd(type, placement) ?: NotReadyAd()
+        if (type == WingAdType.BANNER || type == WingAdType.NATIVE) NotReadyAd(type, placement, WingErrorCode.AD_TYPE_UNSUPPORTED)
+        else engine?.createAd(type, placement) ?: NotReadyAd(type, placement)
     @JvmStatic @JvmOverloads fun rewarded(placement: WingAdPlacement? = null) = createAd(WingAdType.REWARDED, placement)
     @JvmStatic @JvmOverloads fun interstitial(placement: WingAdPlacement? = null) = createAd(WingAdType.INTERSTITIAL, placement)
     @JvmStatic @JvmOverloads fun appOpen(placement: WingAdPlacement? = null) = createAd(WingAdType.APP_OPEN, placement)
@@ -82,12 +85,17 @@ object WingSDK {
         @Synchronized fun attach(engine: WingEngine) { if (!closed) actual = engine.addAttributionListener(listener) }
         @Synchronized override fun close() { closed = true; actual?.close() }
     }
-    private class NotReadyAd(code: WingErrorCode = WingErrorCode.SDK_NOT_READY) : WingAd {
+    private class NotReadyAd(private val type: WingAdType, private val placement: WingAdPlacement?, code: WingErrorCode = WingErrorCode.SDK_NOT_READY) : WingAd {
         private val error = WingError(code, "ads")
-        override fun load(activity: android.app.Activity, listener: WingAdListener) = deliver(listener)
-        override fun show(activity: android.app.Activity, container: android.view.ViewGroup?, listener: WingAdListener) = deliver(listener)
-        override fun getAvailability() = WingAdAvailability(false, false, error)
+        override fun load(activity: android.app.Activity, listener: WingAdListener) = deliver(listener, "load")
+        override fun show(activity: android.app.Activity, container: android.view.ViewGroup?, listener: WingAdListener) = deliver(listener, "show")
+        override fun getAvailability() = WingAdAvailability(false, false, DebugDiagnostics.adError(error, type, "availability", placement))
         override fun close() = Unit
-        private fun deliver(listener: WingAdListener) { android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { listener.onError(error) } }; android.util.Log.e("WingSDK", error.code) }
+        private fun deliver(listener: WingAdListener, operation: String) {
+            val problem = DebugDiagnostics.adError(error, type, operation, placement)
+            android.os.Handler(android.os.Looper.getMainLooper()).post { runCatching { listener.onError(problem) } }
+            if (debug) DebugDiagnostics.lines(problem).forEach { android.util.Log.e("WingSDK", it) }
+            else android.util.Log.e("WingSDK", problem.code)
+        }
     }
 }

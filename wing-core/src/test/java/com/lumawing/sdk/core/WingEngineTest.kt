@@ -38,6 +38,24 @@ class WingEngineTest {
         var result: WingInitReport? = null
         engine.initialize { result = it }; await { result != null }; return result!!
     }
+    @Test fun debugConfigUsesAcceptedSnapshotAndRequiresDebug() {
+        engine.setDebug(true)
+        assertNull(engine.getDebugConfig())
+        initialize()
+        val config = engine.getDebugConfig()!!
+        assertEquals("remote", config.source)
+        assertEquals("{}", config.rawJson)
+        assertEquals(engine.getStatus().configDigest, config.digest)
+        assertTrue(config.fetchedAt > 0)
+        engine.setDebug(false)
+        assertNull(engine.getDebugConfig())
+    }
+    @Test fun debugConfigRemainsUnavailableWhenConfigurationIsRejected() {
+        engine.setDebug(true)
+        source.failure = WingFailure(WingError(WingErrorCode.PRODUCT_ID_MISMATCH))
+        initialize()
+        assertNull(engine.getDebugConfig())
+    }
     @Test fun synchronousProvidersStillCompleteExactlyOnceAfterAllThree() {
         val reports = mutableListOf<WingInitReport>()
         val states = mutableListOf<WingInitState>()
@@ -188,6 +206,36 @@ class WingEngineTest {
         assertEquals(WingAttributionStatus.ORGANIC, engine.getAttribution().status)
         assertEquals(2, count)
     }
+    @Test fun attributionCorrectionUpdatesListenersButRepeatedValuesOnlyAdvanceFreshness() {
+        val changes = mutableListOf<WingAttributionResult>()
+        engine.addAttributionListener(object : WingAttributionListener {
+            override fun onChanged(result: WingAttributionResult) { changes += result }
+        })
+        initialize()
+        val organic = WingAttributionResult(WingAttributionStatus.ORGANIC, source = "cache", timestamp = 1)
+        af.result(organic)
+        af.result(organic.copy(source = "provider", timestamp = 10))
+        assertEquals(2, changes.size)
+        assertEquals("provider", engine.getAttribution().source)
+        val corrected = organic.copy(status = WingAttributionStatus.NON_ORGANIC, mediaSource = "test", source = "provider", timestamp = 11)
+        af.result(corrected)
+        af.result(organic.copy(timestamp = 100))
+        af.result(organic.copy(source = "provider", timestamp = 9))
+        assertEquals(corrected, engine.getAttribution())
+        assertEquals(3, changes.size)
+    }
+    @Test fun configCompletingAfterFirstResumePassesThatActivityToAttribution() {
+        val controller = Robolectric.buildActivity(Activity::class.java).create().start().resume()
+        initialize()
+        assertSame(controller.get(), af.initialActivity)
+        controller.pause().stop().destroy()
+    }
+    @Test fun configCompletingAfterPauseDoesNotPassAStaleActivity() {
+        val controller = Robolectric.buildActivity(Activity::class.java).create().start().resume().pause()
+        initialize()
+        assertNull(af.initialActivity)
+        controller.stop().destroy()
+    }
     @Test fun preflightRetryRunsWithoutAnotherAdOrConfigurationRefresh() {
         initialize()
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
@@ -323,6 +371,24 @@ class WingEngineTest {
         assertTrue(messages.isNotEmpty())
         assertTrue(messages.all { it.msg.matches(Regex("WING-[0-9]{4}")) && it.throwable == null })
     }
+    @Test fun debugSplitsFullReportsButTurningItOffKeepsOnlyCodes() {
+        initialize()
+        engine.setDebug(true)
+        org.robolectric.shadows.ShadowLog.clear()
+        val details = "network=AdMob platform_code=3 message=No fill " + "详细原因".repeat(1800) + " tail_code=204 apiKey=private-key"
+        engine.diagnose(WingError(WingErrorCode.AD_NO_FILL, "topon", "load", details = details))
+        val detailed = org.robolectric.shadows.ShadowLog.getLogsForTag("WingSDK")
+        assertTrue(detailed.size > 1)
+        assertTrue(detailed.joinToString { it.msg }.contains("tail_code=204"))
+        assertFalse(detailed.joinToString { it.msg }.contains("private-key"))
+        engine.setDebug(false)
+        org.robolectric.shadows.ShadowLog.clear()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        engine.diagnose(WingError(WingErrorCode.AD_NO_FILL, details = details))
+        val quiet = org.robolectric.shadows.ShadowLog.getLogsForTag("WingSDK")
+        assertTrue(quiet.isNotEmpty())
+        assertTrue(quiet.all { it.msg == "WING-3008" && it.throwable == null })
+    }
     class FocusedActivity : Activity() { override fun hasWindowFocus() = true }
     private class FakeSource : ConfigSource {
         val requests = AtomicInteger(); var fallbacks = 0; var failure: WingFailure? = null
@@ -335,6 +401,11 @@ class WingEngineTest {
         override fun save(snapshot: ConfigSnapshot) = Unit
     }
     private class FakeProvider(override val id: String) : AttributionProvider {
+        var initialActivity: Activity? = null
+        override fun initialize(application: Application, config: WingConfig, debug: Boolean, activity: Activity?, complete: (WingError?) -> Unit) {
+            initialActivity = activity
+            initialize(application, config, debug, complete)
+        }
         var autoInitialize = true; val completions = mutableListOf<(WingError?) -> Unit>()
         var starts = 0; var failure: WingError? = null; var result: (WingAttributionResult) -> Unit = {}
         override fun observe(onResult: (WingAttributionResult) -> Unit, onError: (WingError) -> Unit) { result = onResult }

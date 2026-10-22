@@ -1,6 +1,7 @@
 package com.lumawing.sdk.core
 
 import android.app.Application
+import android.app.Activity
 import com.lumawing.sdk.api.*
 
 /** Only throw before invoking the vendor: the event is definitely not submitted. */
@@ -13,10 +14,18 @@ interface AnalyticsProvider {
     fun setUserId(userId: String?)
     /** The observer reports vendor acknowledgements, never requests Wing retries. */
     fun observeSubmission(observer: (RevenueEvent, Int?) -> Unit) = Unit
+    /** Optional vendor description, for sanitized Debug diagnostics only. */
+    fun observeSubmissionDetails(observer: (RevenueEvent, Int?, String?) -> Unit) {
+        observeSubmission { event, code -> observer(event, code, null) }
+    }
     fun submit(event: RevenueEvent)
 }
 interface AttributionProvider : AnalyticsProvider {
     fun observe(onResult: (WingAttributionResult) -> Unit, onError: (WingError) -> Unit)
+    /** Deferred initialization must start against an already-resumed Activity, if present. */
+    fun initialize(application: Application, config: WingConfig, debug: Boolean, activity: Activity?, complete: (WingError?) -> Unit) =
+        initialize(application, config, debug, complete)
+    fun onForeground(activity: Activity) = Unit
 }
 interface AdsProvider {
     fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit)

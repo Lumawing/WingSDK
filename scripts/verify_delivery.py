@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build and inspect a development delivery. No publishing, signing, or device access."""
+"""Build and inspect a versioned delivery. No publishing, signing, or device access."""
 import argparse
 import hashlib
 import io
@@ -93,9 +93,9 @@ def main():
         temp = Path(temp)
         extra = ["--offline"] if args.offline else []
         if args.fixture:
-            snapshot = temp / "fixture.json"
-            fixture(snapshot)
-            extra += [f"-PwingSnapshot={snapshot}"]
+            ci_snapshot = temp / "fixture.json"
+            fixture(ci_snapshot)
+            extra += [f"-PwingSnapshot={ci_snapshot}"]
         # Force a fresh R8 run, so missing-class evidence cannot disappear behind UP-TO-DATE.
         gradle("clean-demo", [":sample-app:clean"], extra)
         log = gradle("build", [":wing-core:testDebugUnitTest", ":wing-adapter-appsflyer:testDebugUnitTest",
@@ -124,7 +124,22 @@ def main():
             consumer_extra += [f"-PwingSnapshot={ROOT / '.wing/config/release.json'}"]
         consumer = gradle("consumer", ["-p", "integration-smoke", ":app:clean", ":app:assembleDebug", ":app:assembleRelease",
                           f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], consumer_extra)
-        missing = sorted(set(re.findall(r"Missing class ([\w.$]+)", log + consumer)))
+        # Build the actual shipped Java demo outside the SDK checkout. Keep its normal
+        # CP build file unchanged; CI supplies a snapshot through an init script only.
+        cp_extra = ["--offline"] if args.offline else []
+        if args.fixture:
+            init = temp / "fixture.init.gradle"
+            init.write_text("allprojects { pluginManager.withPlugin('com.lumawing.sdk') { "
+                            "extensions.getByName('wingSdk').snapshotFile.set(file(" + json.dumps(str(ci_snapshot)) + ")) } }")
+            cp_extra += ["--init-script", str(init)]
+        cp_demo = gradle("cp-demo", ["-p", str(temp / "consumer/cp-demo"), ":app:assembleDebug",
+                        ":app:assembleRelease", ":app:lintDebug",
+                        f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], cp_extra)
+        # Preserve the tested APK before the temporary independent checkout is removed.
+        import shutil
+        shutil.copy2(temp / "consumer/cp-demo/app/build/outputs/apk/debug/app-debug.apk",
+                     OUT / f"WingSDK-{VERSION}-cp-demo-debug.apk")
+        missing = sorted(set(re.findall(r"Missing class ([\w.$]+)", log + consumer + cp_demo)))
         baseline = json.loads((ROOT / "scripts/release-warning-baseline.json").read_text())
         unknown = sorted(set(missing) - set(baseline))
         digest = hashlib.sha256(package.read_bytes()).hexdigest()
@@ -135,10 +150,11 @@ def main():
                   "source_dirty": bool(dirty.stdout.strip()), "version": VERSION, "tests": test_totals(), "fixture": args.fixture,
                   "archive": package.name, "sha256": digest, "bytes": package.stat().st_size,
                   "consumer": "Java debug + minified release from extracted ZIP",
+                  "cp_demo": "Shipped standalone Java demo: debug + minified release + lint from extracted ZIP",
                   "missing_classes": missing, "unexpected_missing_classes": unknown,
                   "development_checks_passed": not unknown,
                   "strict_missing_class_check_passed": not missing,
-                  "other_r8_warnings": sorted(set(re.findall(r"R8: (?!Missing class)([^\n]+)", log + consumer))),
+                  "other_r8_warnings": sorted(set(re.findall(r"R8: (?!Missing class)([^\n]+)", log + consumer + cp_demo))),
                   "runtime_acceptance": "not run", "production_approved": False}
         (OUT / f"WingSDK-{VERSION}-verification.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)

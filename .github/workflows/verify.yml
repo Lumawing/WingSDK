@@ -22,7 +22,8 @@ jobs:
       - uses: android-actions/setup-android@v3
       - run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
-      - run: python3 scripts/verify_delivery.py --fixture
+      - run: python3 -m unittest discover -s scripts/tests
+      - run: python3 scripts/verify_delivery.py --fixture --strict-release
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -5,7 +5,7 @@ android {
     defaultConfig {
         applicationId = "com.xyzytest.testtesttest"
         minSdk = 24; targetSdk = 36
-        versionCode = 7; versionName = project.version.toString()
+        versionCode = 11; versionName = project.version.toString()
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
     buildFeatures { buildConfig = true }

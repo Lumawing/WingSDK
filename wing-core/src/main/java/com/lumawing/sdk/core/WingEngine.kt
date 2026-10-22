@@ -44,6 +44,7 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     private val adCoordinator = AdCoordinator(adsProvider, { snapshot?.config },
         { report.modules["topon"] == WingModuleState.READY }, ::paid, ::diagnose, ::trace)
     private var activeActivity: java.lang.ref.WeakReference<Activity>? = null
+    private val resumedActivities = mutableListOf<java.lang.ref.WeakReference<Activity>>()
     private var fetchingConfig = false
     private var generation = 0
     private val moduleAttempts = mutableMapOf<String, Int>()
@@ -58,10 +59,10 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     private fun refreshRunnable() = refresh
     init {
         app.registerActivityLifecycleCallbacks(this)
-        listOf(firebase, af).forEach { provider -> provider.observeSubmission { event, vendorCode ->
-            if (vendorCode == null) trace("stage=revenue.vendor_ack target=${provider.id} event=${event.reportingId}")
+        listOf(firebase, af).forEach { provider -> provider.observeSubmissionDetails { event, vendorCode, description ->
+            if (vendorCode == null) trace("stage=revenue.vendor_ack target=${provider.id} event=${event.name} event_id=${event.reportingId}")
             else diagnose(WingError(WingErrorCode.REVENUE_VENDOR_REQUEST_FAILED, provider.id, "revenue.vendor_request",
-                details = "vendor_code=$vendorCode event=${event.reportingId}"))
+                details = "vendor_code=$vendorCode event=${event.name} event_id=${event.reportingId} vendor_message=${description ?: "not_provided"}"))
         } }
         af.observe({ result -> dispatch { acceptAttribution(result) } }, { error -> dispatch {
             diagnose(error); attributionListeners.toList().forEach { safe { it.onError(error) } }
@@ -74,7 +75,7 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         val now = SystemClock.elapsedRealtime()
         val previous = lastErrorLogs.put(error.code, now)
         if (!debug && previous != null && now - previous < 1_000) return
-        if (debug) Log.e("WingSDK", "${error.code} module=${error.module} stage=${error.stage} ${error.details.orEmpty()}")
+        if (debug) DebugDiagnostics.lines(error).forEach { Log.e("WingSDK", it) }
         else Log.e("WingSDK", error.code)
     }
     fun setDebug(enabled: Boolean) = dispatch {
@@ -82,6 +83,11 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         listOf(firebase, af).forEach { safe { it.setDebug(enabled) } }; safe { adsProvider.setDebug(enabled) }
     }
     fun getStatus() = report
+    fun getDebugConfig(): WingDebugConfig? {
+        if (!debug) return null
+        val current = snapshot ?: return null
+        return WingDebugConfig(current.source, current.fetchedAt, current.config.digest, current.raw)
+    }
     fun getAttribution() = attribution
     fun addStatusListener(listener: WingStatusListener): WingSubscription {
         val active = AtomicBoolean(true)
@@ -95,12 +101,15 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     }
     private fun acceptAttribution(result: WingAttributionResult) {
         if (stopped || modules["appsflyer"] !in setOf(WingModuleState.INITIALIZING, WingModuleState.READY) || !StatePolicy.acceptAttribution(attribution, result)) return
+        val changed = attribution.status != result.status || attribution.mediaSource != result.mediaSource || attribution.campaign != result.campaign
         attribution = result
+        if (changed) trace("stage=attribution.result status=${result.status} source=${DebugDiagnostics.sanitize(result.source)}")
         snapshot?.config?.let { config -> preferences.edit().putString("attribution:$installId:${config.identityDigest}", Gson().toJson(result)).apply() }
-        attributionListeners.toList().forEach { safe { it.onChanged(result) } }
+        if (changed) attributionListeners.toList().forEach { safe { it.onChanged(result) } }
     }
     fun setUserId(value: String?) = dispatch {
         userId = value?.takeIf { it.isNotBlank() }
+        DebugDiagnostics.protect(userId)
         listOf(firebase, af).forEach { safe { it.setUserId(userId) } }
     }
     fun initialize(listener: WingInitListener? = null) = dispatch {
@@ -181,7 +190,8 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
             try {
                 when (id) {
                     "firebase" -> firebase.initialize(app, config, debug, ::done)
-                    "appsflyer" -> af.initialize(app, config, debug, ::done)
+                    "appsflyer" -> af.initialize(app, config, debug,
+                        resumedActivities.lastOrNull()?.get()?.takeUnless { it.isFinishing || it.isDestroyed }, ::done)
                     else -> adsProvider.initialize(app, config, debug, ::done)
                 }
             } catch (_: Exception) { done(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize")) }
@@ -222,7 +232,7 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
                 if (ready[provider.id] != WingModuleState.READY) continue
                 val next = ledger.drain(provider.id, scope) {
                     provider.submit(it)
-                    trace("stage=revenue.handoff target=${provider.id} event=${it.name} amount=${it.amount} currency=${it.currency}")
+                    trace("stage=revenue.handoff target=${provider.id} event=${it.name} event_id=${it.reportingId} amount=${it.amount} currency=${it.currency} acknowledgement=${if (provider.id == "firebase") "unavailable" else "asynchronous"}")
                 }
                 if (next != null) nextRetry = minOf(nextRetry ?: next, next)
             }
@@ -281,6 +291,9 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         main.postDelayed(task, delay)
     }
     override fun onActivityResumed(activity: Activity) {
+        resumedActivities.removeAll { it.get() == null || it.get() === activity }
+        resumedActivities.add(java.lang.ref.WeakReference(activity))
+        if (!stopped) safe { af.onForeground(activity) }
         resumed++; foreground = true
         // Mediation SDK activities share this process. Never adopt their ad screens as
         // the host for a new preload while another fullscreen ad is being consumed.
@@ -288,10 +301,12 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         main.removeCallbacks(refresh); main.post(refresh); preload()
     }
     override fun onActivityPaused(activity: Activity) {
+        resumedActivities.removeAll { it.get() == null || it.get() === activity }
         resumed = (resumed - 1).coerceAtLeast(0)
         main.postDelayed({ if (resumed == 0) { foreground = false; main.removeCallbacks(refresh) } }, 500)
     }
     override fun onActivityDestroyed(activity: Activity) {
+        resumedActivities.removeAll { it.get() == null || it.get() === activity }
         adCoordinator.activityDestroyed(activity)
     }
     override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) = Unit
@@ -302,6 +317,7 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     internal fun shutdown() {
         if (stopped) return
         stopped = true; generation++
+        resumedActivities.clear()
         moduleAttempts.keys.toList().forEach { moduleAttempts[it] = moduleAttempts.getValue(it) + 1 }
         app.unregisterActivityLifecycleCallbacks(this)
         main.removeCallbacksAndMessages(null)
