@@ -1,33 +1,16 @@
 pluginManagement {
-    val wingVersion = providers.gradleProperty("wingSdkVersion").get()
     plugins {
-        id("com.lumawing.repositories") version wingVersion
-        id("com.lumawing.sdk") version wingVersion
+        id("com.lumawing.repositories") version providers.gradleProperty("wingSdkVersion").get()
     }
     repositories {
         maven {
             name = "wingDownloads"
-            url = uri(providers.gradleProperty("wingMavenRepository").get())
-            if (providers.gradleProperty("wingMavenAuthenticated").orNull == "true")
-                credentials(PasswordCredentials::class)
+            url = uri(providers.gradleProperty("wingMavenRepository")
+                .orElse("https://wing-maven.cn-sh2.ufileos.com/").get())
         }
-        google()
-        mavenCentral()
-        gradlePluginPortal()
+        google(); mavenCentral(); gradlePluginPortal()
     }
 }
-plugins {
-    id("com.lumawing.repositories")
-}
-dependencyResolutionManagement {
-    repositories {
-        maven {
-            name = "wingDownloads"
-            url = uri(providers.gradleProperty("wingMavenRepository").get())
-            if (providers.gradleProperty("wingMavenAuthenticated").orNull == "true")
-                credentials(PasswordCredentials::class)
-        }
-    }
-}
-include(":app")
+plugins { id("com.lumawing.repositories") }
 rootProject.name = "WingCPDemo"
+include(":app")

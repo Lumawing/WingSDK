@@ -21,7 +21,18 @@ if (address != null) {
                 def home = rootProject.name == 'wing-gradle-plugin' ? rootProject.projectDir.parentFile : rootProject.projectDir
                 def result = project.exec {
                     workingDir home
-                    commandLine 'python3', new File(home, 'scripts/check_release.py').absolutePath
+                    def arguments = ['python3', new File(home, 'scripts/release_repository.py').absolutePath,
+                        'preflight', '--repository', address, '--module', publication.artifactId,
+                        '--publication-dir', layout.buildDirectory.dir("publications/${publication.name}").get().asFile.absolutePath]
+                    publication.artifacts.each { artifact ->
+                        def filename = "${publication.artifactId}-${publication.version}${artifact.classifier ? '-' + artifact.classifier : ''}.${artifact.extension}"
+                        arguments.addAll(['--artifact', filename + '=' + artifact.file.absolutePath])
+                    }
+                    def mode = providers.gradleProperty('wingReleaseMode').getOrElse('full')
+                    if (mode == 'maintenance') arguments.add('--maintenance')
+                    else if (mode == 'public-beta') arguments.add('--public-beta')
+                    else if (mode != 'full') throw new GradleException('Unknown wingReleaseMode')
+                    commandLine arguments
                 }
                 result.assertNormalExitValue()
             }

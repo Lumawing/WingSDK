@@ -32,7 +32,7 @@ subprojects {
 
 tasks.register<Zip>("packageWingLocal") {
     group = "publishing"
-    description = "Builds a versioned Maven distribution with Wing plugins, CP demo and integration documentation."
+    description = "Builds a local Maven-only staging archive. Use release_repository.py prepare for a gated upload."
     val libraries = listOf("wing-api", "wing-core", "wing-adapter-firebase", "wing-adapter-appsflyer", "wing-adapter-topon", "wingsdk")
     dependsOn(libraries.map { ":$it:publishReleasePublicationToWingLocalRepository" })
     dependsOn(gradle.includedBuild("wing-gradle-plugin").task(":publishAllPublicationsToWingLocalRepository"))
@@ -47,13 +47,6 @@ tasks.register<Zip>("packageWingLocal") {
     from(layout.buildDirectory.dir("maven-repository")) {
         include("**/$wingReleaseVersion/**")
         into("maven-repository")
-    }
-    from("README.md")
-    from("docs") { into("docs") }
-    from("cp-demo") {
-        include("README.md", "*.gradle.kts", "gradle.properties", "gradlew", "gradlew.bat",
-            "gradle/wrapper/*", "app/build.gradle.kts", "app/src/**")
-        into("cp-demo")
     }
 }
 

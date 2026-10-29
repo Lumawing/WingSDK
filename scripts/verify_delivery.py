@@ -9,13 +9,25 @@ import subprocess
 import tempfile
 import time
 import zipfile
+import shutil
 from pathlib import Path
 import xml.etree.ElementTree as ET
+from verify_integration_matrix import run_matrix
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = (ROOT / "wing-version.properties").read_text().strip().split("=", 1)[1]
 OUT = ROOT / "build/distributions"
 LOGS = ROOT / "build/reports/delivery"
+
+
+def source_identity():
+    revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    changes = subprocess.check_output(['git', 'diff', 'HEAD', '--binary'], cwd=ROOT)
+    untracked = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=ROOT).decode().split('\0')
+    hasher = hashlib.sha256(changes)
+    for name in sorted(n for n in untracked if n):
+        hasher.update(name.encode()); hasher.update((ROOT/name).read_bytes())
+    return revision, hasher.hexdigest(), bool(changes or any(untracked))
 
 
 def fixture(path):
@@ -84,6 +96,7 @@ def main():
     parser.add_argument("--offline", action="store_true", help="Use cached dependencies and product snapshot")
     parser.add_argument("--strict-release", action="store_true", help="Fail on any R8 missing class, including the known baseline")
     args = parser.parse_args()
+    source_before = source_identity()
     LOGS.mkdir(parents=True, exist_ok=True)
     OUT.mkdir(parents=True, exist_ok=True)
     # A failed new run must not leave a stale success report beside its artifacts.
@@ -124,8 +137,13 @@ def main():
             consumer_extra += [f"-PwingSnapshot={ROOT / '.wing/config/release.json'}"]
         consumer = gradle("consumer", ["-p", "integration-smoke", ":app:clean", ":app:assembleDebug", ":app:assembleRelease",
                           f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], consumer_extra)
-        # Build the actual shipped Java demo outside the SDK checkout. Keep its normal
+        # Build the Java CP integration outside the SDK checkout. Keep its normal
         # CP build file unchanged; CI supplies a snapshot through an init script only.
+        shutil.copytree(ROOT / 'cp-demo', temp / 'consumer/cp-demo',
+                        ignore=shutil.ignore_patterns('build', '.gradle', '.wing', 'local.properties', '*.iml', '.idea'))
+        if (ROOT/'local.properties').is_file():
+            sdk_lines = [line for line in (ROOT/'local.properties').read_text().splitlines() if line.startswith('sdk.dir=')]
+            (temp/'consumer/cp-demo/local.properties').write_text('\n'.join(sdk_lines)+'\n')
         cp_extra = ["--offline"] if args.offline else []
         if args.fixture:
             init = temp / "fixture.init.gradle"
@@ -135,8 +153,8 @@ def main():
         cp_demo = gradle("cp-demo", ["-p", str(temp / "consumer/cp-demo"), ":app:assembleDebug",
                         ":app:assembleRelease", ":app:lintDebug",
                         f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], cp_extra)
+        matrix = run_matrix(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline)
         # Preserve the tested APK before the temporary independent checkout is removed.
-        import shutil
         shutil.copy2(temp / "consumer/cp-demo/app/build/outputs/apk/debug/app-debug.apk",
                      OUT / f"WingSDK-{VERSION}-cp-demo-debug.apk")
         missing = sorted(set(re.findall(r"Missing class ([\w.$]+)", log + consumer + cp_demo)))
@@ -144,18 +162,22 @@ def main():
         unknown = sorted(set(missing) - set(baseline))
         digest = hashlib.sha256(package.read_bytes()).hexdigest()
         package.with_suffix(".zip.sha256").write_text(f"{digest}  {package.name}\n")
-        revision = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT, capture_output=True, text=True)
-        dirty = subprocess.run(["git", "status", "--porcelain"], cwd=ROOT, capture_output=True, text=True)
-        report = {"source_commit": revision.stdout.strip() if revision.returncode == 0 else None,
-                  "source_dirty": bool(dirty.stdout.strip()), "version": VERSION, "tests": test_totals(), "fixture": args.fixture,
+        if source_identity() != source_before:
+            raise RuntimeError('Source changed during verification; no release report was produced.')
+        report = {"source_commit": source_before[0],
+                  "source_dirty": source_before[2], "version": VERSION, "tests": test_totals(), "fixture": args.fixture,
                   "archive": package.name, "sha256": digest, "bytes": package.stat().st_size,
                   "consumer": "Java debug + minified release from extracted ZIP",
-                  "cp_demo": "Shipped standalone Java demo: debug + minified release + lint from extracted ZIP",
+                  "cp_demo": "Standalone Java CP integration: debug + minified release + lint against extracted Maven artifacts",
                   "missing_classes": missing, "unexpected_missing_classes": unknown,
                   "development_checks_passed": not unknown,
                   "strict_missing_class_check_passed": not missing,
                   "other_r8_warnings": sorted(set(re.findall(r"R8: (?!Missing class)([^\n]+)", log + consumer + cp_demo))),
                   "runtime_acceptance": "not run", "production_approved": False}
+        python_tests = subprocess.run(['python3', '-m', 'unittest', 'discover', '-s', 'scripts/tests'], cwd=ROOT, capture_output=True, text=True)
+        (LOGS/'release-tests.log').write_text(python_tests.stdout + python_tests.stderr)
+        if python_tests.returncode: raise RuntimeError('Release gate tests failed')
+        report.update(integration_matrix=matrix, maintenance_checks_passed=True)
         (OUT / f"WingSDK-{VERSION}-verification.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
         if unknown or (args.strict_release and missing):

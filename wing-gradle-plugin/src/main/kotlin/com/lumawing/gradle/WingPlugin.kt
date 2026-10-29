@@ -1,7 +1,6 @@
 package com.lumawing.gradle
 
 import com.android.build.api.variant.ApplicationAndroidComponentsExtension
-import com.android.build.gradle.AppExtension
 import groovy.json.JsonOutput
 import groovy.json.JsonSlurper
 import org.gradle.api.*
@@ -15,7 +14,7 @@ import java.net.HttpURLConnection
 import java.net.URI
 import java.security.MessageDigest
 
-private object WingRelease {
+internal object WingRelease {
     val version: String = java.util.Properties().apply {
         WingPlugin::class.java.getResourceAsStream("/wing-release.properties")!!.use { load(it) }
     }.getProperty("sdkVersion")
@@ -29,16 +28,53 @@ abstract class WingExtension {
 class WingPlugin : Plugin<Project> {
     override fun apply(project: Project) {
         val extension = project.extensions.create("wingSdk", WingExtension::class.java)
+        val root = project.rootProject
+        val settingsVersion = root.extensions.extraProperties.let { if (it.has("wingRepositoriesVersion")) it.get("wingRepositoriesVersion").toString() else null }
+        val pin = project.providers.gradleProperty("wingSdkVersion").orNull
+        if ((settingsVersion != null && settingsVersion != WingRelease.version) || (pin != null && pin != WingRelease.version)) {
+            throw GradleException("WING-8006: Wing version mismatch: settings=$settingsVersion, app plugin=${WingRelease.version}, wingSdkVersion=$pin. Keep a single Wing version in root gradle.properties.")
+        }
+        if ("wingCheckUpdates" !in root.tasks.names) {
+            val repo = root.extensions.extraProperties.let { if (it.has("wingResolvedRepository")) it.get("wingResolvedRepository").toString() else "https://wing-maven.cn-sh2.ufileos.com/" }
+            val userProperties = java.util.Properties().apply {
+                root.gradle.gradleUserHomeDir.resolve("gradle.properties").takeIf { it.isFile }?.inputStream()?.use { load(it) }
+            }
+            val overridden = root.gradle.startParameter.projectProperties.containsKey("wingSdkVersion") ||
+                root.providers.systemProperty("org.gradle.project.wingSdkVersion").isPresent ||
+                root.providers.environmentVariable("ORG_GRADLE_PROJECT_wingSdkVersion").isPresent || userProperties.containsKey("wingSdkVersion")
+            mapOf("wingCheckUpdates" to "check", "wingUpdate" to "update", "wingRollback" to "rollback", "wingAutoCheckUpdates" to "auto").forEach { (name, action) ->
+                root.tasks.register(name, WingMaintenanceTask::class.java) {
+                    group = "wing"
+                    description = "Wing release maintenance: $action"
+                    operation.set(action); repository.set(repo); currentVersion.set(WingRelease.version)
+                    gradleVersion.set(org.gradle.util.GradleVersion.current().version); javaVersion.set(Runtime.version().feature())
+                    projectDirectory.set(root.layout.projectDirectory); toolchains.convention(emptyList())
+                    offline.set(root.gradle.startParameter.isOffline)
+                    autoEnabled.set(root.providers.gradleProperty("wingAutoCheckUpdates").map { it.toBoolean() }.orElse(true))
+                    externalOverride.set(overridden); requestedTasks.set(root.gradle.startParameter.taskNames)
+                }
+            }
+        }
         project.pluginManager.withPlugin("com.android.application") {
             val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
             val agp = components.pluginVersion
             if (agp.major != 8 || agp.minor != 10 || agp.micro != 1 || org.gradle.util.GradleVersion.current().version != "8.11.1") {
-                throw GradleException("WING-8004")
+                throw GradleException("WING-8004: Current AGP=$agp, Gradle=${org.gradle.util.GradleVersion.current().version}, Java=${Runtime.version().feature()}. Wing ${WingRelease.version} supports AGP 8.10.1, Gradle 8.11.1 and JDK 17. Set these versions explicitly; Wing does not upgrade the host toolchain.")
+            }
+            if (Runtime.version().feature() != 17) throw GradleException("WING-8004: Select JDK 17 as the Gradle JDK (current ${Runtime.version().feature()}).")
+            components.finalizeDsl { android ->
+                root.tasks.withType(WingMaintenanceTask::class.java).configureEach {
+                    toolchains.add("$agp:${android.compileSdk ?: 0}:${android.defaultConfig.minSdk ?: 1}")
+                }
             }
             project.dependencies.add("implementation", project.findProject(":wingsdk")
                 ?: "com.lumawing:wingsdk:${WingRelease.version}")
             components.onVariants { variant ->
+                // Snapshot host manifests before registering our own output, avoiding a task cycle.
+                // The public API orders overlays first; prepare() reads from lowest to highest priority.
+                val hostManifestsForVariant = variant.sources.manifests.all.get().reversed()
                 val task = project.tasks.register("prepareWing${variant.name.replaceFirstChar(Char::uppercase)}", WingConfigTask::class.java) {
+                    dependsOn(root.tasks.named("wingAutoCheckUpdates"))
                     productCode.set(extension.productCode)
                     applicationId.set(variant.applicationId)
                     pinnedSnapshot.set(extension.snapshotFile)
@@ -47,9 +83,7 @@ class WingPlugin : Plugin<Project> {
                     resDirectory.set(project.layout.buildDirectory.dir("generated/wing/${variant.name}/res"))
                     assetsDirectory.set(project.layout.buildDirectory.dir("generated/wing/${variant.name}/assets"))
                     manifestFile.set(project.layout.buildDirectory.file("generated/wing/${variant.name}/AndroidManifest.xml"))
-                    val android = project.extensions.getByType(AppExtension::class.java)
-                    val ordered = listOf("main") + variant.productFlavors.map { it.second }.reversed() + listOfNotNull(variant.buildType, variant.name)
-                    hostManifests.from(ordered.distinct().mapNotNull { name -> android.sourceSets.findByName(name)?.manifest?.srcFile }.filter { file -> file.exists() })
+                    hostManifests.from(hostManifestsForVariant)
                     outputs.upToDateWhen { extension.snapshotFile.isPresent }
                 }
                 variant.sources.res?.addGeneratedSourceDirectory(task, WingConfigTask::resDirectory)
@@ -104,12 +138,15 @@ abstract class WingDependenciesTask : DefaultTask() {
             "com.mbridge.msdk.oversea:mbridge_android_sdk" to "17.1.71",
             "com.anythink.sdk:tramini-plugin-tpn" to "6.6.22.3")
         val values = coordinates.get()
+        val mixed = values.filter { it.startsWith("com.lumawing:") && it.substringAfterLast(':') != WingRelease.version }
+        if (mixed.isNotEmpty()) throw GradleException("WING-8006: Wing ${WingRelease.version} resolved incompatible modules: ${mixed.joinToString()}. Remove manually pinned Wing dependencies.")
         for ((module, version) in expected) {
-            if (values.none { it == "$module:$version" }) throw GradleException("WING-8003")
+            if (values.none { it == "$module:$version" }) throw GradleException("WING-8003: Expected $module:$version; resolved ${values.filter { it.startsWith("$module:") }.ifEmpty { listOf("missing") }.joinToString()}. Remove conflicting overrides or contact Wing maintenance.")
         }
         // Wing owns default Firebase initialization. Existing host services need a coordinated integration.
         val hostServices = listOf("firebase-auth", "firebase-firestore", "firebase-database", "firebase-messaging", "firebase-crashlytics", "firebase-config", "firebase-perf")
-        if (values.any { coordinate -> hostServices.any { coordinate.startsWith("com.google.firebase:$it:") } }) throw GradleException("WING-8003")
+        val conflicts = values.filter { coordinate -> hostServices.any { coordinate.startsWith("com.google.firebase:$it:") } }
+        if (conflicts.isNotEmpty()) throw GradleException("WING-8003: Host Firebase services require coordinated integration: ${conflicts.joinToString()}. Contact Wing maintenance before enabling them.")
         reportFile.get().asFile.apply { parentFile.mkdirs(); writeText(values.joinToString("\n", postfix = "\n")) }
     }
 }
@@ -194,7 +231,7 @@ abstract class WingConfigTask : DefaultTask() {
                 setFeature("http://xml.org/sax/features/external-general-entities", false)
                 setFeature("http://xml.org/sax/features/external-parameter-entities", false)
             }
-            hostManifests.files.forEach { host ->
+            hostManifests.files.filter { it.isFile }.forEach { host ->
                 val node = factory.newDocumentBuilder().parse(host).getElementsByTagName("application").item(0) as? org.w3c.dom.Element
                 node?.getAttributeNS("http://schemas.android.com/apk/res/android", "allowBackup")?.takeIf { it.isNotBlank() }?.let { backup = it }
             }
@@ -203,7 +240,7 @@ abstract class WingConfigTask : DefaultTask() {
                 writeText("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"><application android:allowBackup=\"${xml(backup)}\" tools:replace=\"android:allowBackup\" /></manifest>")
             }
         } catch (e: GradleException) { throw e }
-        catch (_: Exception) { fail("WING-8005") }
+        catch (e: Exception) { throw GradleException("WING-8005: Configuration or host manifest validation failed (${e.javaClass.simpleName}). Check product settings and manifest paths.") }
     }
     private fun xml(value: String) = value.replace("&", "&amp;").replace("<", "&lt;").replace("\"", "&quot;").replace("'", "\\'")
     private fun fail(code: String): Nothing = throw GradleException(code)

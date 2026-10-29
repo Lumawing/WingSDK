@@ -10,7 +10,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def check(root=ROOT, public_beta=False):
+def check(root=ROOT, public_beta=False, maintenance=False):
+    if public_beta and maintenance:
+        raise ValueError('Choose one release acceptance mode.')
     version = (root / 'wing-version.properties').read_text().strip().split('=', 1)[1]
     if not re.fullmatch(r'\d+\.\d+\.\d+(?:-rc\.\d+)?', version):
         raise ValueError('Only fixed release or rc versions can be published over HTTPS; development versions are local staging only.')
@@ -33,6 +35,23 @@ def check(root=ROOT, public_beta=False):
         raise ValueError('Verified archive checksum does not match.')
     if report.get('fixture'):
         raise ValueError('Fixture artifacts cannot be approved for a live release.')
+    if maintenance:
+        approval = json.loads((root / 'build/reports/delivery/maintenance-acceptance.json').read_text())
+        baseline = root / 'releases/1.0.1.json'
+        if (approval.get('version') != version or approval.get('source_commit') != commit
+                or approval.get('distribution_sha256') != report['sha256']
+                or approval.get('baseline_sha256') != hashlib.sha256(baseline.read_bytes()).hexdigest()
+                or not approval.get('authorization') or not approval.get('prior_functional_acceptance')
+                or not approval.get('known_limits') or not report.get('cp_demo')
+                or not report.get('maintenance_checks_passed')):
+            raise ValueError('Maintenance acceptance must bind this build, historical baseline and scoped verification.')
+        allowed_dirs = ('wing-gradle-plugin/', 'scripts/', 'gradle/', 'cp-demo/', 'integration-smoke/', '.github/', 'releases/')
+        allowed_files = {'wing-version.properties', 'build.gradle.kts', 'settings.gradle.kts', '.gitignore'}
+        changed = git('diff', '--name-only', 'v1.0.1', 'HEAD').splitlines()
+        if any(path not in allowed_files and not path.startswith(allowed_dirs) for path in changed):
+            raise ValueError('Runtime source changed: scoped plugin-maintenance acceptance cannot approve this release.')
+        print(f'Maintenance release gates passed for {version}; prior runtime acceptance is inherited, no new device testing asserted.')
+        return
     if public_beta:
         # Public-beta authorization is not a claim that untested runtime cases passed.
         approval = json.loads((root / 'build/reports/delivery/public-beta-acceptance.json').read_text())
@@ -61,8 +80,9 @@ def check(root=ROOT, public_beta=False):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('--public-beta', action='store_true', help='Use explicit public-beta acceptance with disclosed runtime limits; default requires full runtime evidence.')
+    parser.add_argument('--maintenance', action='store_true', help='Use artifact-bound plugin-only acceptance; runtime source changes are rejected.')
     args = parser.parse_args()
     try:
-        check(public_beta=args.public_beta)
+        check(public_beta=args.public_beta, maintenance=args.maintenance)
     except (ValueError, KeyError, OSError, subprocess.CalledProcessError) as error:
         raise SystemExit(f'Wing release blocked: {error}')

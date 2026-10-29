@@ -102,5 +102,33 @@ class ReleaseGateTest(unittest.TestCase):
         self.report_path.write_text(json.dumps(self.report))
         with self.assertRaises(ValueError): gate.check(self.root, public_beta=True)
 
+    def maintenance_approval(self):
+        (self.root/'releases').mkdir()
+        baseline = self.root/'releases/1.0.1.json'; baseline.write_text('{}')
+        self.report.update(cp_demo='consumer verified', maintenance_checks_passed=True)
+        self.report_path.write_text(json.dumps(self.report))
+        approval = dict(version='1.0.0', source_commit='commit', distribution_sha256=self.report['sha256'],
+                        baseline_sha256=hashlib.sha256(baseline.read_bytes()).hexdigest(), authorization='user requested plugin upgrade',
+                        prior_functional_acceptance='user tested 1.0.1', known_limits=['No new device tests'])
+        path=self.runtime_path.with_name('maintenance-acceptance.json'); path.write_text(json.dumps(approval))
+        return path, approval
+
+    def test_maintenance_acceptance_allows_only_build_changes(self):
+        self.maintenance_approval()
+        def git(args, **kwargs):
+            return '' if args[1]=='status' else 'wing-gradle-plugin/src/Plugin.kt\ncp-demo/settings.gradle.kts' if args[1]=='diff' else 'commit'
+        with patch.object(gate.subprocess, 'check_output', side_effect=git): gate.check(self.root, maintenance=True)
+
+    def test_maintenance_acceptance_rejects_runtime_changes(self):
+        self.maintenance_approval()
+        def git(args, **kwargs):
+            return '' if args[1]=='status' else 'wing-core/src/Engine.kt' if args[1]=='diff' else 'commit'
+        with patch.object(gate.subprocess, 'check_output', side_effect=git):
+            with self.assertRaisesRegex(ValueError, 'Runtime source changed'): gate.check(self.root, maintenance=True)
+
+    def test_maintenance_acceptance_requires_bound_baseline(self):
+        path, approval=self.maintenance_approval(); approval['baseline_sha256']='old'; path.write_text(json.dumps(approval))
+        with self.assertRaises(ValueError): gate.check(self.root, maintenance=True)
+
 
 if __name__ == '__main__': unittest.main()
