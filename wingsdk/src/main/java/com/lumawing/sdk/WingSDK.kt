@@ -6,6 +6,7 @@ import com.lumawing.sdk.appsflyer.AppsFlyerProvider
 import com.lumawing.sdk.core.WingEngine
 import com.lumawing.sdk.core.InitializationDispatcher
 import com.lumawing.sdk.core.DebugDiagnostics
+import com.lumawing.sdk.core.CustomEventValidation
 import com.lumawing.sdk.firebase.FirebaseProvider
 import com.lumawing.sdk.topon.TopOnProvider
 import com.lumawing.sdk.wingsdk.BuildConfig
@@ -68,9 +69,14 @@ object WingSDK {
     @JvmStatic @JvmOverloads fun appOpen(placement: WingAdPlacement? = null) = createAd(WingAdType.APP_OPEN, placement)
     @JvmStatic @JvmOverloads fun banner(placement: WingAdPlacement? = null) = createAd(WingAdType.BANNER, placement)
     @JvmStatic @JvmOverloads fun nativeAd(placement: WingAdPlacement? = null) = createAd(WingAdType.NATIVE, placement)
-    @JvmStatic @JvmOverloads fun trackEvent(name: String, parameters: Map<String, *> = emptyMap<String, Any>()): WingEventSubmitResult {
-        val error = WingError(WingErrorCode.NOT_IMPLEMENTED, "events", "submit")
-        engine?.diagnose(error) ?: android.util.Log.e("WingSDK", error.code)
+    /** Sends once to the Wing event service. Immediate rejection has no asynchronous callback. */
+    @JvmStatic @JvmOverloads fun trackEvent(name: String?, parameters: Map<String, *>? = emptyMap<String, Any>(),
+        listener: WingEventListener? = null): WingEventSubmitResult {
+        engine?.let { return it.trackEvent(name, parameters, listener) }
+        val error = CustomEventValidation.error(name, parameters)
+            ?: WingError(WingErrorCode.EVENT_NOT_READY, "events", "submit")
+        if (debug) DebugDiagnostics.lines(error).forEach { android.util.Log.e("WingSDK", it) }
+        else android.util.Log.e("WingSDK", error.code)
         return WingEventSubmitResult(error)
     }
     private class DeferredStatus(val listener: WingStatusListener) : WingSubscription {

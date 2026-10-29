@@ -185,11 +185,12 @@ internal class AdCoordinator(
                 if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) fail(WingErrorCode.ACTIVITY_INVALID, "ads")
                 if (showing) fail(WingErrorCode.AD_ALREADY_SHOWING, "ads")
                 if (type == WingAdType.APP_OPEN && container != null) validateContainer(activity, container)
+                val slot = slots[Key(chosen.id, chosen.type)]
                 // Arrival is a business display attempt, never preload/readiness polling.
-                try { provider.enterScenario(chosen) }
+                try { provider.enterScenario(chosen, slot?.delegate) }
                 catch (_: Exception) { diagnose(contextual(error(WingErrorCode.AD_SCENARIO_REPORT_FAILED), "show", chosen)) }
                 catch (_: LinkageError) { diagnose(contextual(error(WingErrorCode.AD_SCENARIO_REPORT_FAILED), "show", chosen)) }
-                val slot = slots[Key(chosen.id, chosen.type)] ?: fail(WingErrorCode.AD_NOT_READY, "ads")
+                if (slot == null) fail(WingErrorCode.AD_NOT_READY, "ads")
                 if (!slot.ready()) fail(WingErrorCode.AD_NOT_READY, "ads")
                 bound = chosen; displayOwner = WeakReference(activity)
                 session = Session(slot, listener).also { active = it; sessions.add(it) }

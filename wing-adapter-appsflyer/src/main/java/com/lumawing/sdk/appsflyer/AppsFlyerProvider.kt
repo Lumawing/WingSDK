@@ -10,8 +10,8 @@ import com.lumawing.sdk.core.*
 class AppsFlyerProvider : AttributionProvider {
     override val id = "appsflyer"
     private val sdk get() = AppsFlyerLib.getInstance()
-    private var application: Application? = null
-    private var initialized = false
+    @Volatile private var application: Application? = null
+    @Volatile private var initialized = false
     private val startup = ForegroundStart { sdk.start(it) }
     @Volatile internal var diagnosticDebug = false
     @Volatile private var submission: (RevenueEvent, Int?, String?) -> Unit = { _, _, _ -> }
@@ -57,6 +57,10 @@ class AppsFlyerProvider : AttributionProvider {
     }
     override fun setDebug(enabled: Boolean) { diagnosticDebug = enabled; sdk.setDebugLog(enabled) }
     override fun setUserId(userId: String?) { this.userId = userId; sdk.setCustomerUserId(userId.orEmpty()) }
+    override fun installationId(): String? {
+        val app = application ?: return null
+        return if (initialized) sdk.getAppsFlyerUID(app)?.takeIf { it.isNotBlank() } else null
+    }
     override fun submit(event: RevenueEvent) {
         val app = application ?: throw RevenueNotSubmittedException()
         sdk.logEvent(app, event.name, revenueParameters(event), submissionListener(event))

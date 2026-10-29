@@ -21,6 +21,8 @@ interface AnalyticsProvider {
     fun submit(event: RevenueEvent)
 }
 interface AttributionProvider : AnalyticsProvider {
+    /** AF installation ID, independent of conversion/attribution results. */
+    fun installationId(): String? = null
     fun observe(onResult: (WingAttributionResult) -> Unit, onError: (WingError) -> Unit)
     /** Deferred initialization must start against an already-resumed Activity, if present. */
     fun initialize(application: Application, config: WingConfig, debug: Boolean, activity: Activity?, complete: (WingError?) -> Unit) =
@@ -31,5 +33,7 @@ interface AdsProvider {
     fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit)
     fun setDebug(enabled: Boolean)
     fun enterScenario(placement: WingAdPlacement) = Unit
+    /** Reuse an existing vendor ad when its scene API is instance-based. No load is started. */
+    fun enterScenario(placement: WingAdPlacement, ad: WingAd?) = enterScenario(placement)
     fun create(placement: WingAdPlacement, onPaid: (PaidImpression) -> Unit): WingAd
 }

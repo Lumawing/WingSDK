@@ -72,8 +72,18 @@ class TopOnProvider : AdsProvider {
         when (placement.type) {
             WingAdType.REWARDED -> ATRewardVideoAutoAd.entryAdScenario(placement.id, null)
             WingAdType.INTERSTITIAL -> ATInterstitialAutoAd.entryAdScenario(placement.id, null)
+            WingAdType.APP_OPEN -> {
+                // This TopOn version exposes only an instance API for splash arrivals.
+                // Count even a show attempt without a loaded slot, without loading an ad.
+                val reporter = ATSplashAd(checkNotNull(application), placement.id, null, 6_000)
+                try { reporter.entryAdScenario(null) } finally { reporter.destroyAd() }
+            }
             else -> Unit
         }
+    }
+    override fun enterScenario(placement: WingAdPlacement, ad: WingAd?) {
+        if (placement.type == WingAdType.APP_OPEN && (ad as? TopOnAd)?.enterSplashScenario() == true) return
+        enterScenario(placement)
     }
     override fun create(placement: WingAdPlacement, onPaid: (PaidImpression) -> Unit): WingAd {
         check(application != null) { "not_ready" }
@@ -90,6 +100,11 @@ private class TopOnAd(val placement: WingAdPlacement,
     private var splash: ATSplashAd? = null
     private var splashOverlay: FrameLayout? = null
     private var closed = false
+    fun enterSplashScenario(): Boolean {
+        val ad = splash?.takeUnless { closed } ?: return false
+        ad.entryAdScenario(null)
+        return true
+    }
     private fun revenueForDisplay(): ATAdRevenueListener {
         val identity = DisplayRevenueIdentity()
         return object : ATAdRevenueListener {

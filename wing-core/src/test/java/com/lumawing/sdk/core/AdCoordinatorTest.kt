@@ -85,6 +85,32 @@ class AdCoordinatorTest {
         ad.show(activity, Events())
         assertEquals(1, vendor.ads.single().shows)
     }
+    @Test fun splashReportsBeforeReadinessAndReusesTheLoadedDelegate() {
+        val ad = handle(WingAdType.APP_OPEN)
+        ad.show(activity, Events())
+        assertEquals(listOf(splash), vendor.arrivals)
+        assertNull(vendor.sceneAd)
+        ad.load(activity, Events())
+        val delegate = vendor.ads.single()
+        delegate.fill()
+        ad.getAvailability()
+        assertEquals(1, vendor.arrivals.size)
+        val queriesBeforeShow = delegate.queries
+        ad.show(activity, Events())
+        assertSame(delegate, vendor.sceneAd)
+        assertEquals(queriesBeforeShow, vendor.queriesAtScene)
+        assertEquals(queriesBeforeShow + 1, delegate.queries)
+        assertEquals(1, delegate.shows)
+        ad.show(activity, Events())
+        assertEquals(2, vendor.arrivals.size)
+    }
+    @Test fun splashSceneFailureDoesNotPreventDisplay() {
+        val ad = filled(WingAdType.APP_OPEN)
+        vendor.failScene = true
+        ad.show(activity, Events())
+        assertEquals(1, vendor.ads.single().shows)
+        assertEquals(WingErrorCode.AD_SCENARIO_REPORT_FAILED, diagnostics.last().error)
+    }
     @Test fun configuredPlacementIsStillConfiguredWhileTopOnIsInitializing() {
         moduleReady = false
         val state = handle().getAvailability()
@@ -304,6 +330,13 @@ class AdCoordinatorTest {
         val ads = mutableListOf<Ad>()
         val arrivals = mutableListOf<WingAdPlacement>()
         var failScene = false
+        var sceneAd: WingAd? = null
+        var queriesAtScene: Int? = null
+        override fun enterScenario(placement: WingAdPlacement, ad: WingAd?) {
+            sceneAd = ad
+            queriesAtScene = (ad as? Ad)?.queries
+            enterScenario(placement)
+        }
         override fun enterScenario(placement: WingAdPlacement) {
             if (failScene) throw IllegalStateException("fixture")
             arrivals += placement

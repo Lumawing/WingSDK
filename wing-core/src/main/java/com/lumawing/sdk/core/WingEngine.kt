@@ -35,6 +35,16 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     @Volatile private var debug = false
     @Volatile private var report = WingInitReport()
     @Volatile private var attribution = WingAttributionResult()
+    private val customEvents = CustomEventReporter(
+        identity = {
+            if (stopped || snapshot == null || report.modules["appsflyer"] != WingModuleState.READY) null
+            else af.installationId()?.let { uid ->
+                @Suppress("DEPRECATION")
+                val version = app.packageManager.getPackageInfo(app.packageName, 0).versionName.orEmpty()
+                EventIdentity(uid, version, app.packageName)
+            }
+        }, diagnose = ::diagnose, trace = ::trace, callback = { main.post(it) },
+    )
     private val listeners = linkedSetOf<WingStatusListener>()
     private val attributionListeners = linkedSetOf<WingAttributionListener>()
     private val pending = mutableListOf<WingInitListener>()
@@ -88,6 +98,8 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         val current = snapshot ?: return null
         return WingDebugConfig(current.source, current.fetchedAt, current.config.digest, current.raw)
     }
+    fun trackEvent(name: String?, parameters: Map<*, *>?, listener: WingEventListener? = null): WingEventSubmitResult =
+        customEvents.submit(name, parameters, listener)
     fun getAttribution() = attribution
     fun addStatusListener(listener: WingStatusListener): WingSubscription {
         val active = AtomicBoolean(true)
@@ -322,6 +334,7 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         app.unregisterActivityLifecycleCallbacks(this)
         main.removeCallbacksAndMessages(null)
         adCoordinator.shutdown()
+        customEvents.close()
         network.shutdownNow()
         io.shutdown()
         io.awaitTermination(2, TimeUnit.SECONDS)

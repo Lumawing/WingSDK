@@ -1,0 +1,940 @@
+{
+  "version": "1.0.1",
+  "kind": "historical_release_baseline",
+  "verified_at": "2026-10-29",
+  "repository": "https://wing-maven.cn-sh2.ufileos.com/",
+  "previous_commit": "01fc29e99160ab9b8f1ab359236cb3373dc1fcd8",
+  "artifacts": [
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.jar",
+      "sha256": "4f3d6ae8c0557192eadeeee4297ee251e267701c2a92a87c65f18d9d385d5ae8",
+      "size": 2285
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.jar.md5",
+      "sha256": "f86d3d1fb62721bd031ecee0e1e1b5da53a85a2c0ecee2331f6ee7648cbbaebf",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.jar.sha1",
+      "sha256": "fe7c91afd451fe306fcbedc4337c86a5486e6f0c7aaca550bb338cd51b77c652",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.jar.sha256",
+      "sha256": "f6131265fdfa6eec0eb5dbcf3b9954f94379046934cc4b0066a0b419b080982c",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.jar.sha512",
+      "sha256": "76a2f8c648c199bca42fd5ad3fac46ad1db6f69fc7c90c9484532b37fe6bac6f",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.module",
+      "sha256": "322c62a2e340b44f31b728ea89548b0a3fcbd5e18a491fba95773e790777b40e",
+      "size": 1897
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.module.md5",
+      "sha256": "780730313481da5b9e7d53ff145aa7a84935c6e7ab37ba0b91656ee96626efa0",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.module.sha1",
+      "sha256": "d58ba48a5265e34c767d05e68195422634f11f41186fce6b753be040b9cae028",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.module.sha256",
+      "sha256": "2be62f6782daf00bcb71e4319742c3c6dc8f8185af093d7126cfb571ab2bf1c6",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.module.sha512",
+      "sha256": "fb7f17c479eae421b67b31e94c908051e6b712cc8f33687e885fbd26037e7a87",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.pom",
+      "sha256": "23c9143435849c81f002ea69f32972be858ae46b403d78d7a5e799909546fd52",
+      "size": 755
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.pom.md5",
+      "sha256": "8564a9cd62b96f701f8881c596681e6f67a2ff0be6b3335a39c3f846f9e69b53",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.pom.sha1",
+      "sha256": "3648d57e7a36570a666b166721a8b14cff0e36c9dc2efec21681957ed7bbad70",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.pom.sha256",
+      "sha256": "fb8f9d18de1961e3bbcd38eae09d136bba3de6d71948d8923a7b610e004f99b5",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/repositories/1.0.1/repositories-1.0.1.pom.sha512",
+      "sha256": "b5eeda5e514fce46ec5aa1059a2e988710d41882ec368db6f410276b1cff2349",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/repositories/com.lumawing.repositories.gradle.plugin/1.0.1/com.lumawing.repositories.gradle.plugin-1.0.1.pom",
+      "sha256": "9a84221b8e0939d5c1a6d3511e675a2e6b2d6993f6262041f8ee77581e348ad5",
+      "size": 646
+    },
+    {
+      "path": "com/lumawing/repositories/com.lumawing.repositories.gradle.plugin/1.0.1/com.lumawing.repositories.gradle.plugin-1.0.1.pom.md5",
+      "sha256": "920ad32871b5ea5e2db8b3f4bbfbf3c0170e1cceb6368baad08ea67ecd1f60e1",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/repositories/com.lumawing.repositories.gradle.plugin/1.0.1/com.lumawing.repositories.gradle.plugin-1.0.1.pom.sha1",
+      "sha256": "3ed07c5508128f79be3ce7e04e87c2a1c6afbffdb25af2f80df2250d28cc38d5",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/repositories/com.lumawing.repositories.gradle.plugin/1.0.1/com.lumawing.repositories.gradle.plugin-1.0.1.pom.sha256",
+      "sha256": "8a3a3eb42bf858ece50b3f15eebafa993769c30596f4621ddf28647d26a055ad",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/repositories/com.lumawing.repositories.gradle.plugin/1.0.1/com.lumawing.repositories.gradle.plugin-1.0.1.pom.sha512",
+      "sha256": "c30dc146ae406d88b0c797b06b79d538fea1b8fcd825b047fb2f3c175627d8dc",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/sdk/com.lumawing.sdk.gradle.plugin/1.0.1/com.lumawing.sdk.gradle.plugin-1.0.1.pom",
+      "sha256": "e8a41e1b582da037ce3b4bf9659f247427bf086e87c3e416edaba026a9a76a67",
+      "size": 634
+    },
+    {
+      "path": "com/lumawing/sdk/com.lumawing.sdk.gradle.plugin/1.0.1/com.lumawing.sdk.gradle.plugin-1.0.1.pom.md5",
+      "sha256": "ca0a5c5335295783a04f20761de3f8a10d338a6fd6e1e7a289dcbd695337f280",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/sdk/com.lumawing.sdk.gradle.plugin/1.0.1/com.lumawing.sdk.gradle.plugin-1.0.1.pom.sha1",
+      "sha256": "7e20104705171a181680cc1c9e3c08c85722f2bcfe0bbac1d8b519058629d975",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/sdk/com.lumawing.sdk.gradle.plugin/1.0.1/com.lumawing.sdk.gradle.plugin-1.0.1.pom.sha256",
+      "sha256": "e6e6f1cff1e339ca6f26f752f2d91be48ef5580f0d9c23ec260a996df0a2aafd",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/sdk/com.lumawing.sdk.gradle.plugin/1.0.1/com.lumawing.sdk.gradle.plugin-1.0.1.pom.sha512",
+      "sha256": "3e93eeacef9b121bdcd9415e31b32ac76e5898c9d5436d33a782f58d4b83bcba",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1-sources.jar",
+      "sha256": "1fad8d3d43e89975eaf1c9a5ac8d70423d88ac2f6ec383c6ae490d8be6822118",
+      "size": 3291
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1-sources.jar.md5",
+      "sha256": "14f7653431d6be303e7af0c5dcc3a65ac2569f6cf408bd61ca8beb52f86dee81",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1-sources.jar.sha1",
+      "sha256": "36eb0a883f6d7af5f9adfada2f8ae32982ec912a186243a5c95a0fcd7748c42e",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1-sources.jar.sha256",
+      "sha256": "ecf700ae9380a2c6e5fda2efa037b5c2f82b1401a95ac68b381aa38ca8f12e2a",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1-sources.jar.sha512",
+      "sha256": "f9998699464929bb6fd0e588624118f0357fd1939a191d54d40621fbadb44aa9",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.aar",
+      "sha256": "144ee98dd6ad22ac6133ae29b113aec8a0f65f61f727502c07bfd3dc65e1d764",
+      "size": 12261
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.aar.md5",
+      "sha256": "e1e00fb5847b8c8590e1c99d82050aebce8fbccc0802fdb16164ea4d6c4ceb8d",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.aar.sha1",
+      "sha256": "41aa534e9ed0014a2caf239a3277ec8c8ae01e5760a8774677f563589c26a8d7",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.aar.sha256",
+      "sha256": "3930336deb77c86f6311f164bda2c065e7eea3c5ac5efe57beeae14dcc08ae67",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.aar.sha512",
+      "sha256": "ef6d1c17035e7a993d844627ca014d6e14d411da93c5555542ee93225a642507",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.module",
+      "sha256": "728c50e45f0248d26b9d3d2f2ba633fbb3ad12767e31d199f248c44d41eb6b44",
+      "size": 3650
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.module.md5",
+      "sha256": "fa592024a701d002a149350feaaeb753c2a56d6c048bb5864e7caf3e6715a72b",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.module.sha1",
+      "sha256": "cd3f6534b71eb3c4deee621d7f50107308e3d8e639658cb7d57195a32261b110",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.module.sha256",
+      "sha256": "f44f02ab594ef1308644cad97a9836c8a102e28e625269522800931677212feb",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.module.sha512",
+      "sha256": "013ead7d96a2e742c515297ab5b26aeb21d81169a8cb256ed4198077ede6d7ee",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.pom",
+      "sha256": "f75ce8212e303a6cf9f25707040328f8b864c5ce4f4df39ba4ee62067386bd5e",
+      "size": 1564
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.pom.md5",
+      "sha256": "974b65acf175db680c099c7a10f39d17cbfb9990a5d8a0a751461501778b4263",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.pom.sha1",
+      "sha256": "38badea1433b5f6c91aa605ed1bdf679ea22ab66084850c1254404caf27614d0",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.pom.sha256",
+      "sha256": "3f4ccb68c6b5a26b4421af561b8997ca02e9d5b3368b0b5a8a73f22b5e84f368",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-appsflyer/1.0.1/wing-adapter-appsflyer-1.0.1.pom.sha512",
+      "sha256": "67b68c601fdf5b011fda0f24d9e2296f364e2cdb812df426dca92d34e206b30e",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1-sources.jar",
+      "sha256": "3f0c75a94b35a059768c0ff47e56581c60b46ff14d53fee94995627c97344e9e",
+      "size": 1883
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1-sources.jar.md5",
+      "sha256": "2e1186cf8395c70ddb4056a9ac93a37d164d21b679c0191e4e321c9b6acbd93c",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1-sources.jar.sha1",
+      "sha256": "f75a5fd2c33f0fabc5ea0ebfcca234e0123261cff370e9ddcf3dcb8f4a79ed51",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1-sources.jar.sha256",
+      "sha256": "71b2371cbcc7427c9eaa7333b4fba46ae00d1d3a4027cf236392196c67483880",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1-sources.jar.sha512",
+      "sha256": "f7c47d8b3858a38f1111a0cfbf8a604a24cd3d16c4a7ad6a843ec0500c629a55",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.aar",
+      "sha256": "a4a955daef5ae24b8e9345b7e5c2de16b5a6a5df6d93dec7fd0d19fd73212613",
+      "size": 5254
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.aar.md5",
+      "sha256": "fad15ddfe7fcc8a665461e4164f8eeff89ca5546870c9f7e79c36ae29b06c252",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.aar.sha1",
+      "sha256": "e011ac25e4c771c4bb27f5d7ba519cd77b5775b63e132a1db12835df7981da4c",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.aar.sha256",
+      "sha256": "8ba13c4c0310139b6aaf77d3f6a9a34f303f43b904a5de53e7049d3172a6014c",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.aar.sha512",
+      "sha256": "f2fc8d2fd39e1a64c9c6267d3c9b55544f1dcdb5ffdc336c4167e65436f38197",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.module",
+      "sha256": "96b358939b89917074246e19280c462cb423d77281df92099f4deb584602e621",
+      "size": 3701
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.module.md5",
+      "sha256": "5c0b19baecadae98217c54a19b3f46ba053fe157088e7aa2af7585ffb8f7cc07",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.module.sha1",
+      "sha256": "32bca2cb6addf7059e88d9552d72a5e16e2387658eb7dc53b9413de31e8a1e62",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.module.sha256",
+      "sha256": "0e3046c3c4014be58b5820f71ea3549eb619f9811f3ea2f3ca2f71e02a3a71a0",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.module.sha512",
+      "sha256": "06bbe54fd50806f83033c7510d3aa2f9cf0405d67d3c987a30dea2ba49e34201",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.pom",
+      "sha256": "cabc12f6d749f1d6d4428cf0594c57c923163889a122fc4d933f1cbce835c7b3",
+      "size": 1660
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.pom.md5",
+      "sha256": "58fe1dc50a5770ab37d665387f5e78f1b828ae455eda6eee22aebc0d009b12e0",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.pom.sha1",
+      "sha256": "489a383450bf9fa460e9ef4cbc9a671c98a8715b20a2332967d1622e0d25e9d7",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.pom.sha256",
+      "sha256": "fe8cceb7b142a9a2741aba2d6598445b92943c865527ca40e13474c4fbf99a30",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-firebase/1.0.1/wing-adapter-firebase-1.0.1.pom.sha512",
+      "sha256": "c74b94ee3aa029f6594a217546747f09179a64dc6b7929b9562ad8a1affe731e",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1-sources.jar",
+      "sha256": "d6da08731919d36d5b34e43f832797889d521d76befcaa32e15adb1f4ff49dce",
+      "size": 5737
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1-sources.jar.md5",
+      "sha256": "c8fc65c3979995abc04f0ccb299da250cc4b89ce296ea837066570563935c6c8",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1-sources.jar.sha1",
+      "sha256": "186a9a63d93f1797d44aea886b49041d4b12c9b56ac858e2bad0d28e5906ebc9",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1-sources.jar.sha256",
+      "sha256": "562f5436c67d9f12c38e667ee5a712e1acccc47a6d9ed919089b811c346103e5",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1-sources.jar.sha512",
+      "sha256": "f8b25b1d7715f61e48a1e04292c6edaccdbe0d3c4c0ddf96543a82bab04abbc7",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.aar",
+      "sha256": "2e113bcd32cfc0bc16b3ba422387c19141015df49216a700dfc884bfe653dcd5",
+      "size": 30843
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.aar.md5",
+      "sha256": "921d2998a2d57ccb31c85813e50e3842784440d96fcfd47b713a77e5d7c29ea4",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.aar.sha1",
+      "sha256": "b2ef7812353583482d3f93d14a29f765132d5e3e129ffa74072d5dbdc5d4bbdb",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.aar.sha256",
+      "sha256": "e3a7023dbe01203179be61f63e14015ca852d1bb8659335e494e8717fec84c80",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.aar.sha512",
+      "sha256": "45263c3c01b42b16078366e3c5630f77918545526a4c9e702bfab1be698e61eb",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.module",
+      "sha256": "2c24edccba8e918455f5a2314ca127aeb39c2ddcf9a428f139e3c978812871f5",
+      "size": 8723
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.module.md5",
+      "sha256": "3ac4afb7726550b8a8a087a940704854c997d32b580f8c69a1f66cea8806ca8d",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.module.sha1",
+      "sha256": "4cef8c3e617e856acbdf05d0b51e6778bfba2b72e3bf6b927a136c33fe8b5fe7",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.module.sha256",
+      "sha256": "10bb7dcb5576ef0183238305e22f4d617ee967757f1bc5ff19407bf6614f9a62",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.module.sha512",
+      "sha256": "fe1b59042cde3693b5d74eaf86d4f02ca4db367abe3cb03601d8ba49aa9a4ba1",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.pom",
+      "sha256": "c67240116e76ee076a87eca1226e5d11bf1fa3e81f5512c548f7ce375586116d",
+      "size": 7201
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.pom.md5",
+      "sha256": "e2c0caa590c711607e29aa5f103044c04fec7f7a5569f2f6087f241708ea001e",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.pom.sha1",
+      "sha256": "2da161ac30eaf8553953f4ead26370a778da63f7df3cf9f80a30eb313b00f497",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.pom.sha256",
+      "sha256": "96b3c27768be5dc57d3e46a2a3a634923b9cc21b0c63a34a5e7a2ab2028e6b27",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-adapter-topon/1.0.1/wing-adapter-topon-1.0.1.pom.sha512",
+      "sha256": "1b7a3d8190c0e870d85bc90b6248e890347e5edfbdd41a23eab847856d6966dc",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1-sources.jar",
+      "sha256": "678ed62be4de39ba4250d2341e8c270f82702a80cdd5a36b57df4b127e276896",
+      "size": 3893
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1-sources.jar.md5",
+      "sha256": "17f93efa1a61e0252eaa9f9b9ec003e5f01414a124af9911bf5b9f948d3067ad",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1-sources.jar.sha1",
+      "sha256": "d540b011d143b0f9b9330b5c2e516aa24c926bcd7c214fa9dfdfcbd5b724ad49",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1-sources.jar.sha256",
+      "sha256": "f9e68728ac3ae5ff51d93067802eef07bbcd4ab33c447a596f5750acf96193c5",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1-sources.jar.sha512",
+      "sha256": "3167467ae83415c78a6e9956983e006c697bdc604389bb544c62321acac24bcd",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.aar",
+      "sha256": "93b8dd53a9fd041ec7e5f87b356319d1fd2a422adf749af176c5cff68604dc84",
+      "size": 28308
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.aar.md5",
+      "sha256": "76c68c4dcbcd3f7548fcdb1558feab7b3be71469f71a60d705f1bc9dde61c27e",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.aar.sha1",
+      "sha256": "cc93070273d8ef4de9910f55ed8803a93a93f4e805048bf2cd7eb028a0d0fab4",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.aar.sha256",
+      "sha256": "36b0fddefac676112315cd5da7a98d92a5424aa2a4711fe788e44764a4e741bf",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.aar.sha512",
+      "sha256": "9d73013e60fe728fee2b8bb691ce434280ef19f8e185f11b4fd60ccb789d3883",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.module",
+      "sha256": "393533326449afb0bb631770c0ed1a90522b2d89126cf330f3169d878897c6c7",
+      "size": 3058
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.module.md5",
+      "sha256": "0dd93a86d63ef6294a27a893dd0924ae746d94a948072ca1d78be5c3ebd0f320",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.module.sha1",
+      "sha256": "4f425800ae3a8f060c359e81ec34719684c8e502ab132b4e1864ccd79d5b2b5a",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.module.sha256",
+      "sha256": "97ac00ce84d32e80f7946e0714fdacfaefa2b19936b586e416bb57549523c23c",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.module.sha512",
+      "sha256": "0418de4291d7cea1e4ef6ac4e085be6f8f1a91d5810bad3dbfc4995cadcd6e4c",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.pom",
+      "sha256": "6c3b5526ed86c099597439485853d4e7b240744c898dfa0c3c45f8ff2bb1cd1f",
+      "size": 1002
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.pom.md5",
+      "sha256": "05e8af0bab097d27900189f08b2d1ba52b18fc9f30ed1bbb39241df3647b0e16",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.pom.sha1",
+      "sha256": "3422a5a888c21b5e4b71374ca043decaafac95e21d61d866685a16ab7bdc007b",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.pom.sha256",
+      "sha256": "ce956d120769d3ca6d91242cbaab51a847e44a6b36221bdddbf1395e75b8a473",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-api/1.0.1/wing-api-1.0.1.pom.sha512",
+      "sha256": "dc587bf81bd15a25aa941ca9543e30ed9b51269cdd3bcded69902e0e288ec5c3",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1-sources.jar",
+      "sha256": "b501e302f2dfd96ce928cf089b363ab1f5b84612541bdf950c081f0d92646330",
+      "size": 25484
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1-sources.jar.md5",
+      "sha256": "cdef714324785ba0b15ebca717b5769760eee9bab30d46c7a6ac5101d4f9fb24",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1-sources.jar.sha1",
+      "sha256": "f4e46b9415b7bf33eb8649e26f0c0c8a6942f8b93b07b7b390e225a77bc1241e",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1-sources.jar.sha256",
+      "sha256": "a2b4203d69c677245ccc89858f3dcbc139a01863068ba579bc9a98a669f74cdc",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1-sources.jar.sha512",
+      "sha256": "362ef7bc09ea48cd30d67752d8f5b181b6b8bd96962feb8d30fa6f13604bfb34",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.aar",
+      "sha256": "92304437ffe10a5cd790f69b70af795bb89b91628338e123c4e761834c00c077",
+      "size": 147934
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.aar.md5",
+      "sha256": "6df8ed0567fcec5e563f851a6739c544b382a243c37b585737e439721e5c5fed",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.aar.sha1",
+      "sha256": "a34a638f6ae75a776217ede64efea7a4d4ed985c8a32b20fdec74ff301ebdc52",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.aar.sha256",
+      "sha256": "6496722081ffa07e9ef00a130556a3a65378987b37bab21694032c0e252d9440",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.aar.sha512",
+      "sha256": "0990e3481acd3e304639e04ddab00c898ba470310180b03ed26c0074bac408cc",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.module",
+      "sha256": "26c571e2224bc893ba01acc16b93918a2b00d1a3ad876964b8207f9794425c79",
+      "size": 3700
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.module.md5",
+      "sha256": "de336d5461de960ff42d5c3b2d01eeae6bc35d1b9cc887cd0bca31cbe2f45771",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.module.sha1",
+      "sha256": "8f2c102e6efa9aad910f1ff055be7d776a8e05fab093ea9ab08a7dc8ff5d7138",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.module.sha256",
+      "sha256": "ae6e4d59ae506ca3919a4e1591ef1b94dd18bba2f8ab47e6cb755f18e23b36f5",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.module.sha512",
+      "sha256": "e44136e8b4ace37151fdfab0fb18e013a2ff5302d5a53858ac153e47708bf8bb",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.pom",
+      "sha256": "8ab0bb3245944f70d14d6cc7dba27e92874b623beb6d6a6e1cf68ad8a9d27535",
+      "size": 1534
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.pom.md5",
+      "sha256": "fd11e1536ecfeea4ab12a9b14463ba632196dd295ccc160603a42e7a596235d2",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.pom.sha1",
+      "sha256": "fa5cc272fa59dc5d4de66e2c6e5c22e95e10bc92b5e3fb59fa6443028396953e",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.pom.sha256",
+      "sha256": "c3f126173940fb4eeb60f8169a00c8e2a3786994a2f22f639cc0e88f0191a669",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-core/1.0.1/wing-core-1.0.1.pom.sha512",
+      "sha256": "82304d2816c3302dc9c16333ac7ba8807e8bf5102a30ebe38617ce759fb660da",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.jar",
+      "sha256": "b412ee3dfa8d1ddee4e018c83d84b45f96dc21a0722be27a2cfb51fcad711d4e",
+      "size": 38906
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.jar.md5",
+      "sha256": "9286092e0ca4f7f3efc270d414b9d5bfcf8dd4272b8d2c9c707988fdaeacad74",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.jar.sha1",
+      "sha256": "e5d76dae4ae73b0e3b39142786bff99eaa80ea785bceb92bee7626a63944b3d8",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.jar.sha256",
+      "sha256": "72d07ab458841e91160ece1738bfbf8b013a1af2a97d0655cf327f9cc74df7e3",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.jar.sha512",
+      "sha256": "c748addf330d4ece9f8f1082818c004840981cf38b954a932314f27ceff44ba8",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.module",
+      "sha256": "e8efc1c54c3c83b6f77f38f100ae5216ef7580de73161b5d8e1947c63ea98f49",
+      "size": 2143
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.module.md5",
+      "sha256": "40262a813470aec0da93a551f789ea2c9e645155be2f4c1090318f645aa75c99",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.module.sha1",
+      "sha256": "f3496f124145ff8a902b67fcb2aac5fca410749a6c8a940643b427d120776ff6",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.module.sha256",
+      "sha256": "fba886cba5192bf2506015452ccef89c582577c5daa84ba65ea950e474f0191c",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.module.sha512",
+      "sha256": "9d43d42966a6d10ad0fc72eba4021b2e21044d84aef0f768ae2be7ceb7f43aff",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.pom",
+      "sha256": "b01b5bbd67289891c8e0c749740794d1bf658aaa25c5b7672f447539736023c0",
+      "size": 757
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.pom.md5",
+      "sha256": "1721962c982b349c87d010d88bf512f58b6e7fece32c442e5371e2dbcdabaa3e",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.pom.sha1",
+      "sha256": "f996c93a30610008849945a677085ed313c0af866b06fef6a53aff710dd0119a",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.pom.sha256",
+      "sha256": "12c58625f219606d4bf66ccf20cbf644202a57a1c1523369cd0cc88a16c52cff",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wing-gradle-plugin/1.0.1/wing-gradle-plugin-1.0.1.pom.sha512",
+      "sha256": "66646f80b622ba63df783d2dd01a0f4ef9676d892f2d38c9b6e7358cc22be173",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1-sources.jar",
+      "sha256": "fd4ba7d4fca54e49db0156fffab9c5f9a08cf0d0beca47510275aed23b7dbd51",
+      "size": 3217
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1-sources.jar.md5",
+      "sha256": "fbc5d42755a421a1c1b85619c84e039218b4dc4bd302ec25d03122b03e26d26c",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1-sources.jar.sha1",
+      "sha256": "827c6c4c63ca4f75257b2fa2afc180f529a55c97551f7a26b5a8d09a24b091e5",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1-sources.jar.sha256",
+      "sha256": "08c1aecb10efcc6614cb4cb2c206387f5dfa06cd5ab6a71a899aba45efabfd7c",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1-sources.jar.sha512",
+      "sha256": "dae9043bb95f44b3912a1802c0ae590e8dc0a131e7b9c6294369cb61ac0a8381",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.aar",
+      "sha256": "d987b2761b53e55d157d89347ce16e7a6ec5bdcf8ecc848a84d336d95c871acf",
+      "size": 15327
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.aar.md5",
+      "sha256": "66ace4eb7a1791f016f5241087ceee343aef8f38bcaf5af5f51f287c5183dfa0",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.aar.sha1",
+      "sha256": "1785c37f3db85b95d170727a146c5855156b4265a06bc9c15c07e739f14d70cc",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.aar.sha256",
+      "sha256": "a11595d6c092d58f89756ec64b6a3744fb246926ad0539a91bbabfbc04890f4d",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.aar.sha512",
+      "sha256": "a5a21013619551ada7efd97a00cd1cd2fd246fa8baf5f0969829e38ef2ddee1e",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.module",
+      "sha256": "74ad5c02392b0af983a4c0595a1c20c310ca0bcdc15752ab3a58b8320c427b01",
+      "size": 4019
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.module.md5",
+      "sha256": "b2a7f4b5f2af0c6aedc80f7bf2809c1d13dd6283c2109c629618c2d17a9b7a36",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.module.sha1",
+      "sha256": "b33df8093e4aa546c39b3968619cb1209f9ef485eb8173d83a5b4ba602633bad",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.module.sha256",
+      "sha256": "56ceb210911478d844b0910984621ca3526a26c41961e6783780c29ac27679be",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.module.sha512",
+      "sha256": "8278b45a4c51711410517300ea7e2a4cde73c9a0471487738e39c0c348ac5be2",
+      "size": 128
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.pom",
+      "sha256": "98e75bc0a7e75cb9231b410a2de1bd3ff698376b6d0e1b3a57b1db5a62aa4635",
+      "size": 1904
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.pom.md5",
+      "sha256": "b4b7018f085a56cd33f6f8e7fa333831f7094b508d9699883b3868120036999e",
+      "size": 32
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.pom.sha1",
+      "sha256": "47c422d461faa5a484bdeb0e932f12b3f0ca7655910b9c2b23e12fabd145fb2a",
+      "size": 40
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.pom.sha256",
+      "sha256": "e2d7fb98e7360a03473785d5519e325c83d0b2c3fa4a54ff461dbf88100156c1",
+      "size": 64
+    },
+    {
+      "path": "com/lumawing/wingsdk/1.0.1/wingsdk-1.0.1.pom.sha512",
+      "sha256": "648d4d3313ee49846f086974d8cbd66512ac9177e2761e7d8ad603d0dbdcc05a",
+      "size": 128
+    }
+  ],
+  "source_sha256": {
+    "wing-adapter-topon/src/test/java/com/lumawing/sdk/topon/SplashScenarioTest.kt": "68f39deb8fe35c96110255e0d8b65a888d889b8fe5380b0ef6c0039d60ef60a2",
+    "wing-core/src/main/java/com/lumawing/sdk/core/CustomEvents.kt": "6560552d619d2884aaad28a4ea635a0460f3c8f0b122c48d5ec879fbc00969b9",
+    "wing-core/src/test/java/com/lumawing/sdk/core/CustomEventsTest.kt": "4a3081da4b1cf322d66f7df536ec2a8a08879918b3f90543990d8286a4dd39e6",
+    ".github/workflows/verify.yml": "dc7f6baee77825c6603bbc68407c2156ea9364a97fad01805851a603c4a25825",
+    ".gitignore": "d0d444644e335ae280e0fe4cf11de1d7edc18ebf1cf6544d366463c40cb63fad",
+    "README.md": "7c21922fcb227b695183790aa180ec359af21dc2bda5c1238dfe086fecbf6bed",
+    "build.gradle.kts": "b85cb06dd61fb97fc75af409038ac36adab8afddea5688d8ce3d973fb97c430c",
+    "cp-demo/README.md": "bee4193c2da310ae8d5b6e4570a6b80e0745efaf7bae839a867543a46f8c4830",
+    "cp-demo/app/build.gradle.kts": "c9e8c57e5abaf0870ddf122dc9f8880723b62864181028a671dac9ce074dfeba",
+    "cp-demo/app/src/main/AndroidManifest.xml": "1f63c94a82831ba42debdd5d5d58f3fad43d6785763f7c57232b76f7a6338dd5",
+    "cp-demo/app/src/main/java/com/lumawing/cpdemo/ConfigActivity.java": "fc6d62f84039bb95fcf8af270634ba3ee91978a3b9664f367b22ffe828fb5185",
+    "cp-demo/app/src/main/java/com/lumawing/cpdemo/DemoUi.java": "d3815dd489cd9310d023bffdc512fa594c471230018388308b445af65da6c135",
+    "cp-demo/app/src/main/java/com/lumawing/cpdemo/GameApplication.java": "3dce3270cde7598cb35c6797973e63438d18f4aa8811878b34e610906c61fb6d",
+    "cp-demo/app/src/main/java/com/lumawing/cpdemo/MainActivity.java": "9aca94ee36bac0bc436d4ebe144be58bfe2a8092f1e2c52f314193ba892bd395",
+    "cp-demo/app/src/main/java/com/lumawing/cpdemo/SplashActivity.java": "26c84df7ff586063626f8e291d64d37b5263dfe78ad2ebfc342da2bdab671747",
+    "cp-demo/build.gradle.kts": "089a923c7e9d84661f89edeb8f19900c2de3e63dffbde7decf7abb01e04821ff",
+    "cp-demo/gradle.properties": "b2f2d5e4274b5daa81fcb547b91b0173b01ca131993e1a3d60b4d70b6338ce34",
+    "cp-demo/gradle/wrapper/gradle-wrapper.jar": "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046",
+    "cp-demo/gradle/wrapper/gradle-wrapper.properties": "ffc75fd9b77f4febbfa40bb0fa68a6bdf00ddea13572dfc5c76b3b47e8f4780d",
+    "cp-demo/gradlew": "78f9b788797a111da5c4d075ee024c5b7d229de3a9e5004d3f664a66de98df49",
+    "cp-demo/gradlew.bat": "0eae6ae4688053f263d3163aca61f050e8a749c1b1ac26fcce32b80443d96410",
+    "cp-demo/settings.gradle.kts": "bb2fbca9421904b4ed2ed1fec53b5c1dd74319fc02e9093e7bc9c69493593fe4",
+    "docs/ARCHITECTURE.md": "261f69ad951c0fa4dce7d94b797e08103afc0b224cb0050bfa97e873537751ba",
+    "docs/CHANGELOG.md": "2b519301dcc49fbedfe532944b85f5875287a7f68dce1887b170dca85ec83289",
+    "docs/DEBUG_AND_ERROR_CODES.md": "861607df29552196373e9d80d27bce9894f7ab0d9ed17dd8b330675e5a8e5225",
+    "docs/DELIVERY_STANDARD.md": "1be31fb4d56794c50025895b6d9c7b3f78973869bfc20edfbf74592c2a81e853",
+    "docs/DEMO_AND_SETUP.md": "6374ab4209a3dc1f83c6a4dd3c2631c165d8a937958142a9e7c3f8452a16ba6d",
+    "docs/INTEGRATION.md": "f8b630759b4c373348159e7b686f1c8c2f529645437d4fa0f56b544310e4f0dd",
+    "docs/OPEN_DECISIONS.md": "f39ee634ec89c7f82a5fb89610b6fad9b3022665f21678a2219d59bb7822c2ae",
+    "docs/QUICK_START.md": "d76f580f9d060bb59eaa9a1c6ff286634de05fce80d5dbac65cff081bb061e17",
+    "docs/RELEASE_1.0.0.md": "88ff6eb1d50ee9eaac5420192e15dc6d8a701f0e1d5c7f2e313a9bb4ab614566",
+    "docs/RELEASING.md": "0cf03a5207a4d4a1c598af6420a53d52602d7b551242b4325a8e371efb16f8f2",
+    "docs/VALIDATION.md": "60da39a9a6f9f676ead1df7cc979c8b5213fb8a439ad58995bc47673e13e9719",
+    "docs/VENDOR_OPTIONAL_TYPES.md": "6ee2c1663d59bb901bd6bf5294ada654e0304873732163c267ad4ea7d51c1ad6",
+    "docs/cp/ADVANCED_ADS.md": "e11c326a8b06ab401b909dc029701658e9bbbdf48ed155af196c18e43576d610",
+    "docs/cp/APP_OPEN.md": "89f87da2fb803812e938b9bf71267ae8e7f3f55e297fdfc564298af2dbe5c58a",
+    "docs/cp/ATTRIBUTION.md": "f8c9335b855cacccfc36b3f3ffc75f84e06fced633b91af7b25779504d9e162a",
+    "docs/cp/EVENTS.md": "b649f729441741398a1ea448fd3060256623d5eef355c3d939f2e361354f6595",
+    "docs/cp/INTERSTITIAL.md": "607d2f456d6f12d4c878b1b47e56ae47bd6a34b650dfba952e37e628cd7c0b9a",
+    "docs/cp/REWARDED.md": "dd40d3519cd27855913c31964ab5bece9d289c3f60a0f0419e2889524867d18e",
+    "gradle.properties": "efc2466853b7188b7122f98e940d5f7bb9a4d660beb80d5168465201c4ffb239",
+    "gradle/wing-publish.gradle": "be991806275a6eaa545515f37920b65591464975230cb42b4afa43e99a477a22",
+    "gradle/wrapper/gradle-wrapper.jar": "2db75c40782f5e8ba1fc278a5574bab070adccb2d21ca5a6e5ed840888448046",
+    "gradle/wrapper/gradle-wrapper.properties": "ffc75fd9b77f4febbfa40bb0fa68a6bdf00ddea13572dfc5c76b3b47e8f4780d",
+    "gradlew": "78f9b788797a111da5c4d075ee024c5b7d229de3a9e5004d3f664a66de98df49",
+    "gradlew.bat": "0eae6ae4688053f263d3163aca61f050e8a749c1b1ac26fcce32b80443d96410",
+    "integration-smoke/app/build.gradle.kts": "1d135fa0aadaf0d095ce175049d9684ae301e54a2155e461efb4ca70e00151b3",
+    "integration-smoke/app/src/main/AndroidManifest.xml": "f511a11b60123e8a0698ce312f6c1a9e0ebcc6c2d454684d4d5e65feac611b14",
+    "integration-smoke/app/src/main/java/com/lumawing/consumer/Integration.java": "8149e01024bfce5e0da4827dd0f86512e06e961a6b4ce840c1280d3879bcb774",
+    "integration-smoke/gradle.properties": "e8893e8548740cb140d331fc3ff543af46c6cb7b5316e2cb8dbaf5fee1a2fbfd",
+    "integration-smoke/settings.gradle.kts": "6391bf6fc66ce142bff48c61a3c220f9769c1ef2fb1d40b7c8c9f70f3a7d663c",
+    "sample-app/build.gradle.kts": "8143b5ea9cc103b3fe6638ad99e784bf00247575758a4bbfdeb3e241299ccfa8",
+    "sample-app/proguard-rules.pro": "bbd56931103298699035d1d7aa1d5896d9246ee1e475fc834b30ef9c87d92551",
+    "sample-app/src/debug/java/com/lumawing/demo/OfflineChecks.kt": "16c698070f4ea300a09952485cfb9c75fa909a352b2f44ff6081362ad65975bd",
+    "sample-app/src/main/AndroidManifest.xml": "a3f1a705d627c05e082c75666ba505cd215bf269400c44e48d680bde71777428",
+    "sample-app/src/main/java/com/lumawing/demo/DemoApplication.kt": "6826a66c69073eea86c563f6b69f6bca1bd7539b8094247c41349a3865cf2e82",
+    "sample-app/src/main/java/com/lumawing/demo/JavaIntegrationExample.java": "29eb71d2d7a5731db58d68791f4d42ad88eb0bffc82288991d2aedab6ae16283",
+    "sample-app/src/main/java/com/lumawing/demo/MainActivity.kt": "1d60f60b77d6cfbdcffb6362d8befb9ed54bfc7c1b4dba17b3cbaf507d0180e2",
+    "sample-app/src/main/res/drawable/ic_wing.xml": "6f094b756cf5755535cafc350e46b62a00fc13de7fff7a2511ab407d705409c6",
+    "sample-app/src/release/java/com/lumawing/demo/OfflineChecks.kt": "706efca99ed2db3935e9b9c9df7a37f8bbfe5d62a2595f323099e671ade9d306",
+    "scripts/check_release.py": "c37c066299c5436051ad6f4d23171223d2029e58de72b9d0c6b48006d651dd19",
+    "scripts/release-warning-baseline.json": "ca3d163bab055381827226140568f3bef7eaac187cebd76878e0b63e9e442356",
+    "scripts/tests/test_release_gate.py": "0176da6c510f5ff0e27bff9abf0ec528d79d97ca81bf38b152716486f4e87dc3",
+    "scripts/verify_delivery.py": "b5dd892e14eb23d08d0c67e09db0083ed72b55a5e2850e6b3b852e77494ed2f0",
+    "settings.gradle.kts": "0a0a6555076e0aaa0d08742dea2d3c4f9859683f2ad859de95f4cc920ac2b981",
+    "wing-adapter-appsflyer/build.gradle.kts": "4faab725a6084387fc9cd84fea77ff4121d50d49667e5baa2bf8b183237fc95b",
+    "wing-adapter-appsflyer/consumer-rules.pro": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "wing-adapter-appsflyer/src/main/AndroidManifest.xml": "571f2735faf5e857752ee057ac8ef63425576a721616c60b86ee5d4c0a2d682f",
+    "wing-adapter-appsflyer/src/main/java/com/lumawing/sdk/appsflyer/AppsFlyerProvider.kt": "7d3dee9ad868ebc8563bbba1ad40817d40637c19ef345e33b55b9536fff319a6",
+    "wing-adapter-appsflyer/src/main/java/com/lumawing/sdk/appsflyer/ForegroundStart.kt": "96aaa7622fad1a7baf5f87a5e8d903e92a92c75c346d96cfe9a4e318d0f82ce4",
+    "wing-adapter-appsflyer/src/test/java/com/lumawing/sdk/appsflyer/ForegroundStartTest.kt": "a991a98479568e08ffba1ab7622249f236c961e6ee4dd4339c117055f7d02de4",
+    "wing-adapter-appsflyer/src/test/java/com/lumawing/sdk/appsflyer/RevenueParametersTest.kt": "7776ce99f2057101fa3c564f824f7395f7d9ea96dfb5a6e3f351ba5887bb4fc0",
+    "wing-adapter-firebase/build.gradle.kts": "4e01b06cbd5e5e954620491ae82c7ff67b14caf5fbe3e45a702a12d1c6569fb2",
+    "wing-adapter-firebase/consumer-rules.pro": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "wing-adapter-firebase/src/main/AndroidManifest.xml": "571f2735faf5e857752ee057ac8ef63425576a721616c60b86ee5d4c0a2d682f",
+    "wing-adapter-firebase/src/main/java/com/lumawing/sdk/firebase/FirebaseProvider.kt": "459fcb78b1c334d64c8afc78255ef7facf9118edd8fb78397a44b93142b467a0",
+    "wing-adapter-topon/build.gradle.kts": "9c93f21d8f637093db188cdc8b9be3fd3fcc579413a034aa6a33c8811c764071",
+    "wing-adapter-topon/consumer-rules.pro": "9690fbbffea42b9b6a2f0e201fea45cbbab93a6eebd8d6e019cd6c726e596902",
+    "wing-adapter-topon/src/main/AndroidManifest.xml": "571f2735faf5e857752ee057ac8ef63425576a721616c60b86ee5d4c0a2d682f",
+    "wing-adapter-topon/src/main/java/com/lumawing/sdk/topon/DisplayRevenueIdentity.kt": "3bf3049a7e5bdf63caddf9144624849ba491bb1fa55e2be6cd754c0bb5f126c1",
+    "wing-adapter-topon/src/main/java/com/lumawing/sdk/topon/TopOnDiagnostics.kt": "bd4b3e487bbc03f384eddd317094f8e711b354769a18780a672f32542a57c062",
+    "wing-adapter-topon/src/main/java/com/lumawing/sdk/topon/TopOnErrors.kt": "393a8bc0f882427a7dbad15f663e46e3a74795d892c1985924c71a7265f7c8bc",
+    "wing-adapter-topon/src/main/java/com/lumawing/sdk/topon/TopOnProvider.kt": "24c11e5992793ce261bb359768b55f8a7370e988b60ab31ef8d7994d78a5d443",
+    "wing-adapter-topon/src/test/java/com/lumawing/sdk/topon/DisplayRevenueIdentityTest.kt": "48e9f62e57e351172fa682a6dd1e9a69c8880daa49741de53f5e673c6118297b",
+    "wing-adapter-topon/src/test/java/com/lumawing/sdk/topon/TopOnDiagnosticsTest.kt": "a96ec019bc03afd8d535e240c52f9aa96abc45a286eb9a4995576b28ae14f328",
+    "wing-adapter-topon/src/test/java/com/lumawing/sdk/topon/TopOnErrorsTest.kt": "27fb82b3ae9506263608e85c408d358ee0963dc524a6321b711f3b2bf4f08920",
+    "wing-adapter-topon/src/test/java/com/lumawing/sdk/topon/VendorFallbackTest.kt": "721aaace814689a5630bedbbea3a87805f76f42cef62af90381addf9b6165b8e",
+    "wing-adapter-topon/src/test/java/com/lumawing/sdk/topon/VendorOptionalTypesTest.kt": "279f8a033286db63b2b3161f9bfa942d55b60b5959b091a5feac8a4834546ee2",
+    "wing-api/build.gradle.kts": "4453fa39e7e4a4045df05b9c50c91446720da46bc6a5c18de09da5e0627db807",
+    "wing-api/consumer-rules.pro": "eb6bcdada8fe6dace5c592582f786a9b77e58f403bc6bb465b10df862f640721",
+    "wing-api/src/main/AndroidManifest.xml": "571f2735faf5e857752ee057ac8ef63425576a721616c60b86ee5d4c0a2d682f",
+    "wing-api/src/main/java/com/lumawing/sdk/api/WingAd.kt": "82e54866d1733a31fab958e6d22bc50aeaea41f65e922a3888a343b2a6b95a41",
+    "wing-api/src/main/java/com/lumawing/sdk/api/WingDebugConfig.kt": "49a6dbc4738c68cdff91dba2214dd40febfc5cebc259096d3c7c3dd7a8eecd3b",
+    "wing-api/src/main/java/com/lumawing/sdk/api/WingError.kt": "affc07e415aa220e820c2d65c2f1146ba762cf04ae1181793983ad12edcabe3d",
+    "wing-api/src/main/java/com/lumawing/sdk/api/WingModels.kt": "f031f4bda95a858ee211349b2942dcb2dc8d0fc412901fee4ed6c012e3beeb05",
+    "wing-core/build.gradle.kts": "e2eb0358bc8cf8c0b16dcac73d47b79bb9f016961fd622a3fe4346210e636557",
+    "wing-core/consumer-rules.pro": "7d8415280c5f09f5227f0179b1a8ea2589a00565496acbf4ca4efe2b3d68b34c",
+    "wing-core/src/main/AndroidManifest.xml": "571f2735faf5e857752ee057ac8ef63425576a721616c60b86ee5d4c0a2d682f",
+    "wing-core/src/main/java/com/lumawing/sdk/core/AdCoordinator.kt": "709d8f0ecbde1affa5593b704a9b2c8c5c05b5a76f85ac723b9915867f6b036e",
+    "wing-core/src/main/java/com/lumawing/sdk/core/Config.kt": "1af0023a7a85ace28f0292d9d18ee6c88dd1d2bf3aedae4537599d40f392f891",
+    "wing-core/src/main/java/com/lumawing/sdk/core/ConfigRepository.kt": "6ab387a6b83f255f95a746eaa1a4a3074ee6f88ea3aee0d25098882845de44b6",
+    "wing-core/src/main/java/com/lumawing/sdk/core/DebugDiagnostics.kt": "e06c4b7f72a61a0ad0eb8426ad4cacbde42e283a4ed7f4411a7fd15d79b0367b",
+    "wing-core/src/main/java/com/lumawing/sdk/core/InitializationDispatcher.kt": "ee931d204cd1cc071d43646355a0d6beaea9e2e7fd131f66e203fa1709cdda8b",
+    "wing-core/src/main/java/com/lumawing/sdk/core/Providers.kt": "fc2986f5be0c793cd1a149c7fc30a1fc173c933b25bddab1976b7ea11dbfb88d",
+    "wing-core/src/main/java/com/lumawing/sdk/core/Revenue.kt": "55c25bc2225638a56676b3ad7ccbd2f96f7df46b9a084db249da49d5a66df210",
+    "wing-core/src/main/java/com/lumawing/sdk/core/StatePolicy.kt": "21c87953ec5a66e6946bc33136ba705db592b7490b66b2a1c46aed82fd0d7d54",
+    "wing-core/src/main/java/com/lumawing/sdk/core/WingEngine.kt": "59c3d8ed13e9101af8a8f1574e70c492532c75a1e7de98de063abc2c74a25bb0",
+    "wing-core/src/test/java/com/lumawing/sdk/core/AdCoordinatorTest.kt": "47c14a820290bff11024cea9de4eec6a4ee75c412c6a2380ae9ea0d4d42c99a7",
+    "wing-core/src/test/java/com/lumawing/sdk/core/ConfigParserTest.kt": "e7a493e2f5bec6d9bc4737352c558be782c2c0a11b09dc38c4b89334a32dea68",
+    "wing-core/src/test/java/com/lumawing/sdk/core/DebugDiagnosticsTest.kt": "be6fb52b5e004f64608ee27e425b10f98c113faa3b94bb98fd184ea1b7189e4c",
+    "wing-core/src/test/java/com/lumawing/sdk/core/InitializationDispatcherTest.kt": "0f2e94666c77afdddcb89f90127ecee08eacb986ae12bbcd3f3285706e6038b9",
+    "wing-core/src/test/java/com/lumawing/sdk/core/RevenueLedgerTest.kt": "d065339fa6fdb7e8dfe36d0aebc59d025ec2c053598aa77864117daf097e44da",
+    "wing-core/src/test/java/com/lumawing/sdk/core/RevenuePolicyTest.kt": "f6bbb632d279b2eca1e10b7eed6651eb742554fd8556b8489a9cf9239c4db97c",
+    "wing-core/src/test/java/com/lumawing/sdk/core/StatePolicyTest.kt": "bbee80cc0a516779fb3547fe4235769cc4160c447e9911d843b5be40f4410d3a",
+    "wing-core/src/test/java/com/lumawing/sdk/core/TestFixtures.kt": "fd0e19cdcda3ec7b6aee4e1de81ee011b55ac6a003464e491c0d2a414eb169c6",
+    "wing-core/src/test/java/com/lumawing/sdk/core/WingEngineTest.kt": "423726f874c35d4c4821944e2b2d92c93ea933993529e6d2c47b50890f53d308",
+    "wing-gradle-plugin/build.gradle.kts": "d334926827e87c05bc6788538d6687ec3584511b9ca255408236bfb78ee31d5c",
+    "wing-gradle-plugin/repositories/build.gradle.kts": "9855c64ac28580f1e431f70f51f422def2e9c3928cb51c207845a87b325c1dfb",
+    "wing-gradle-plugin/repositories/src/main/java/com/lumawing/gradle/WingRepositoriesPlugin.java": "270b05133dbe2023cce65975535829edc465970a8694cce1233d9397714e1296",
+    "wing-gradle-plugin/settings.gradle.kts": "e1673afb4c8b13eb3df25fade407b59975deeb6b5fd559b844d2270b16bfefe9",
+    "wing-gradle-plugin/src/main/kotlin/com/lumawing/gradle/WingPlugin.kt": "75336b9c1ef9b030199b3f5e5a62ce5049defaeff0d8e141ac64c3a8158cdd59",
+    "wing-gradle-plugin/src/main/resources/wing-release.properties": "fa9c0e681ca1fa2f576df4034318871f38438d93d95b822217c5f280ef073fbf",
+    "wing-gradle-plugin/src/test/java/com/lumawing/gradle/WingConfigTaskTest.java": "27cf4d623f56c0838a5dd180efeb470744aa191523095fd3d4e61d61886dc23f",
+    "wing-version.properties": "d5c239f5dccba45e7c979bf272076cd044174dbc3ba4e93451a5ff930cccbc57",
+    "wingsdk/build.gradle.kts": "cd7a8a7ceec47c9e361b36ebb3b4f76f0412559a2963bedffe9b5c6edaf829c7",
+    "wingsdk/consumer-rules.pro": "51d28279af9a646a89e91d158306f2cb8d6d45497c071748774215f6de441e6f",
+    "wingsdk/src/main/AndroidManifest.xml": "51fe67d0b98420fdcadd0fdb75dac21040f3773c30f3b6cca426bd576e845b14",
+    "wingsdk/src/main/java/com/lumawing/sdk/WingSDK.kt": "da985ae6d19aa04a291b0ea4e83b95eb8cc9f8fd46703ec03e340547d58fecf1"
+  },
+  "evidence": "All uploaded files match the saved 1.0.1 staging artifacts. Source snapshot records the existing implementation before plugin changes; no reproducible rebuild or new device acceptance is asserted."
+}

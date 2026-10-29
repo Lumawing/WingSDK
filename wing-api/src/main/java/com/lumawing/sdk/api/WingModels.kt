@@ -39,4 +39,7 @@ interface WingAdListener {
     fun onClosed() {}
     fun onError(error: WingError) {}
 }
-data class WingEventSubmitResult(val error: WingError) { val accepted: Boolean get() = false }
+/** accepted means a single asynchronous request was accepted, not server delivery. */
+data class WingEventSubmitResult(val error: WingError?) { val accepted: Boolean get() = error == null }
+/** Called on the main thread only for accepted submissions; null means HTTP 204. */
+fun interface WingEventListener { fun onComplete(error: WingError?) }

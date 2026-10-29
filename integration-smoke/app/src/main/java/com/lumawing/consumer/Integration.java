@@ -30,6 +30,9 @@ public final class Integration {
         WingSDK.interstitial().show(activity, listener);
         WingSDK.appOpen().show(activity, container, listener);
         WingSDK.trackEvent("w_round");
+        WingSDK.trackEvent("w_round", java.util.Collections.singletonMap("round", 1));
+        WingEventSubmitResult event = WingSDK.trackEvent("w_round", java.util.Collections.singletonMap("round", 1), error -> {});
+        if (!event.getAccepted()) event.getError().getCode();
         WingSDK.getStatus();
         WingSDK.getAttribution();
         WingSDK.addStatusListener(report -> {}).close();

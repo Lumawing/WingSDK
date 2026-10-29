@@ -32,7 +32,7 @@ public class MainActivity extends Activity {
                 new Intent(this, SplashActivity.class).putExtra("returnToHome", true)));
         rewardText = ui.text("", 16);
         messageText = ui.text("点击按钮调用对应广告接口。未就绪时本次结束，可稍后再试。", 14);
-        ui.button("调用非标准事件 w_round（预留接口）", this::reportRound);
+        ui.button("上报自定义事件 w_round", this::reportRound);
         ui.button("查看完整配置（可选调试）",
                 () -> startActivity(new Intent(this, ConfigActivity.class)));
         observeAttribution();
@@ -88,15 +88,19 @@ public class MainActivity extends Activity {
         attributionSubscription = null;
     }
 
-    // 对照 docs/cp/EVENTS.md：标准收益不手动上报；非标准事件尚未实现。
+    // 对照飞书接入指南：自定义事件单次上报，不等待归因结果。
     private void reportRound() {
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("round", 1);
-        WingEventSubmitResult result = WingSDK.trackEvent("w_round", parameters);
-        boolean accepted = result.getAccepted();
-        String errorCode = result.getError().getCode();
-        message("非标准事件：accepted=" + accepted + "，" + errorCode
-                + "\n当前是预留接口，不发送或缓存事件，不重试。");
+        WingEventSubmitResult result = WingSDK.trackEvent("w_round", parameters, error -> {
+            message(error == null ? "自定义事件上报成功（HTTP 204）"
+                    : "自定义事件上报失败：" + error.getCode() + "，不重试");
+        });
+        if (!result.getAccepted()) {
+            message("自定义事件未发送：" + result.getError().getCode());
+            return;
+        }
+        message("自定义事件已接收，正在发送；尚不代表上报成功");
     }
 
     private void renderAttribution(String error) {
