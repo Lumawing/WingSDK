@@ -57,12 +57,22 @@ class WingPlugin : Plugin<Project> {
         }
         project.pluginManager.withPlugin("com.android.application") {
             val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
-            val agp = components.pluginVersion
-            if (agp.major != 8 || agp.minor != 10 || agp.micro != 1 || org.gradle.util.GradleVersion.current().version != "8.11.1") {
-                throw GradleException("WING-8004: Current AGP=$agp, Gradle=${org.gradle.util.GradleVersion.current().version}, Java=${Runtime.version().feature()}. Wing ${WingRelease.version} supports AGP 8.10.1, Gradle 8.11.1 and JDK 17. Set these versions explicitly; Wing does not upgrade the host toolchain.")
+            val agp = components.pluginVersion.version
+            val gradle = org.gradle.util.GradleVersion.current().version
+            val java = Runtime.version().feature()
+            WingToolchain.incompatibility(agp.toString(), gradle, java)?.let {
+                throw GradleException("WING-8004: $it Current AGP=$agp, Gradle=$gradle, JDK=$java. Wing does not change the host toolchain.")
             }
-            if (Runtime.version().feature() != 17) throw GradleException("WING-8004: Select JDK 17 as the Gradle JDK (current ${Runtime.version().feature()}).")
+            val compatibility = WingToolchain.metadata()
+            if (!WingToolchain.verified(compatibility, agp.toString(), gradle, java)) {
+                project.logger.warn("Wing: AGP=$agp, Gradle=$gradle, JDK=$java meets the minimum requirements but this combination has not been verified. Build and test your app before release; Wing will not offer automatic upgrades for unverified combinations.")
+            }
             components.finalizeDsl { android ->
+                val compileMin = (compatibility["compileSdkMin"] as Number).toInt()
+                val minSdkMin = (compatibility["minSdkMin"] as Number).toInt()
+                if ((android.compileSdk ?: 0) < compileMin || (android.defaultConfig.minSdk ?: 1) < minSdkMin) {
+                    throw GradleException("WING-8004: Wing requires compileSdk >= $compileMin and minSdk >= $minSdkMin. Current compileSdk=${android.compileSdk}, minSdk=${android.defaultConfig.minSdk}. Keep higher host values; targetSdk, signing and channels are not changed.")
+                }
                 root.tasks.withType(WingMaintenanceTask::class.java).configureEach {
                     toolchains.add("$agp:${android.compileSdk ?: 0}:${android.defaultConfig.minSdk ?: 1}")
                 }

@@ -10,123 +10,126 @@ import com.lumawing.sdk.api.*;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 公开接口接入示例；页面控件只是业务展示，不参与 SDK 加载或收益计算。 */
+// SDK 调用来自飞书指南；控件、提示和奖励计数是宿主业务。
 public class MainActivity extends Activity {
     private TextView attributionText;
     private TextView messageText;
     private TextView rewardText;
     private WingSubscription attributionSubscription;
-    private WingAttributionResult attribution = new WingAttributionResult();
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         DemoUi ui = new DemoUi(this);
-        ui.text("Wing CP 接入示例", 24);
-        ui.text("SDK " + WingSDK.VERSION + " · Java · Maven\n"
-                + "自动初始化、自动获取配置、Debug " + (BuildConfig.DEBUG ? "已开启" : "已关闭"), 14);
+        ui.text("Wing 文档接入测试", 24);
+        ui.text("WingSDK 1.0.3 · G1017\nGroovy / Java · Debug "
+                + (BuildConfig.DEBUG ? "已开启" : "已关闭"), 14);
         ui.text("归因结果", 20);
-        attributionText = ui.text("归因获取中，已正常进入应用", 16);
+        attributionText = ui.text("归因获取中，已进入应用", 16);
         ui.button("播放激励广告", this::showRewarded);
         ui.button("播放插屏广告", this::showInterstitial);
-        ui.button("体验开屏启动页", () -> startActivity(
-                new Intent(this, SplashActivity.class).putExtra("returnToHome", true)));
+        ui.button("播放开屏广告", () -> startActivity(
+                new Intent(this, SplashActivity.class).putExtra("returnToCaller", true)));
         rewardText = ui.text("", 16);
-        messageText = ui.text("点击按钮调用对应广告接口。未就绪时本次结束，可稍后再试。", 14);
         ui.button("上报自定义事件 w_round", this::reportRound);
-        ui.button("查看完整配置（可选调试）",
-                () -> startActivity(new Intent(this, ConfigActivity.class)));
-        observeAttribution();
+        messageText = ui.text("广告未就绪时会显示错误码，业务可以继续。", 15);
+        String startup = getIntent().getStringExtra("startupResult");
+        if (startup != null) message(startup);
+        renderAttribution(WingSDK.getAttribution()); // 第 8.1 节：只读取当前结果
+        observeAttribution(); // 第 8.2 节：不等待归因再进入应用
     }
 
-    // 对照 docs/cp/REWARDED.md：无需 load、保存广告对象或 close。
+    // 第 4.1 节；只在 onReward 中执行奖励业务。
     private void showRewarded() {
-        // 模拟业务奖励保存在应用数据中，即使广告关闭后页面销毁也不丢奖励回调。
         final SharedPreferences rewards = getApplicationContext()
                 .getSharedPreferences("cp_demo_rewards", MODE_PRIVATE);
-        message("正在展示激励广告…");
+        message("请求展示激励广告…");
         WingSDK.rewarded().show(this, new WingAdListener() {
             @Override public void onReward() {
                 rewards.edit().putInt("count", rewards.getInt("count", 0) + 1).apply();
                 renderReward();
-                message("收到 onReward，已记录一次演示奖励（不发放真实奖励）");
+                message("收到奖励回调，已记录一次演示奖励");
             }
-            @Override public void onClosed() { message("激励关闭，继续业务"); }
+            @Override public void onClosed() {
+                message("激励广告关闭，继续业务");
+            }
             @Override public void onError(WingError error) {
-                message("激励未播放：" + error.getCode() + "；继续业务");
+                message("激励广告：" + error.getCode() + "，本次结束");
             }
         });
     }
 
-    // 对照 docs/cp/INTERSTITIAL.md。
+    // 第 5.1 节。
     private void showInterstitial() {
-        message("正在展示插屏广告…");
+        message("请求展示插屏广告…");
         WingSDK.interstitial().show(this, new WingAdListener() {
-            @Override public void onClosed() { message("插屏关闭，继续业务"); }
+            @Override public void onClosed() {
+                message("插屏广告关闭，继续业务");
+            }
             @Override public void onError(WingError error) {
-                message("插屏未播放：" + error.getCode() + "；继续业务");
+                message("插屏广告：" + error.getCode() + "，本次结束");
             }
         });
     }
 
-    // 对照 docs/cp/ATTRIBUTION.md：先进入首页，再监听更新。
-    private void observeAttribution() {
-        if (attributionSubscription != null) attributionSubscription.close();
-        attributionSubscription = WingSDK.addAttributionListener(
-                new WingAttributionListener() {
-                    @Override public void onChanged(WingAttributionResult result) {
-                        attribution = result;
-                        renderAttribution(null);
-                    }
-                    @Override public void onError(WingError error) {
-                        renderAttribution(error.getCode()); // 保留已有有效结果
-                    }
-                });
-    }
-
-    private void releaseAttribution() {
-        if (attributionSubscription != null) attributionSubscription.close();
-        attributionSubscription = null;
-    }
-
-    // 对照飞书接入指南：自定义事件单次上报，不等待归因结果。
+    // 第 7.2 节；不缓存、不重试，不调用标准广告收益事件。
     private void reportRound() {
+        message("正在上报 w_round…");
         Map<String, Object> parameters = new HashMap<>();
         parameters.put("round", 1);
         WingEventSubmitResult result = WingSDK.trackEvent("w_round", parameters, error -> {
-            message(error == null ? "自定义事件上报成功（HTTP 204）"
-                    : "自定义事件上报失败：" + error.getCode() + "，不重试");
+            if (error == null) {
+                message("w_round 上报成功");
+            } else {
+                message("w_round 上报失败：" + error.getCode() + "，不重试");
+            }
         });
         if (!result.getAccepted()) {
-            message("自定义事件未发送：" + result.getError().getCode());
-            return;
+            String errorCode = result.getError().getCode();
+            message("w_round 未发送：" + errorCode);
         }
-        message("自定义事件已接收，正在发送；尚不代表上报成功");
     }
 
-    private void renderAttribution(String error) {
+    // 第 8.2 节。
+    private void observeAttribution() {
+        if (attributionSubscription != null) attributionSubscription.close();
+        attributionSubscription = WingSDK.addAttributionListener(
+            new WingAttributionListener() {
+                @Override public void onChanged(WingAttributionResult result) {
+                    if (result.getStatus() == WingAttributionStatus.UNKNOWN) {
+                        if (!isFinishing() && !isDestroyed()) {
+                            attributionText.setText("归因获取中，已进入应用");
+                        }
+                        return;
+                    }
+                    renderAttribution(result);
+                }
+                @Override public void onError(WingError error) {
+                    message("归因请求：" + error.getCode() + "，保留当前结果并继续使用");
+                }
+            }
+        );
+    }
+
+    // 以下是宿主 UI，不增加 SDK 调用。
+    private void renderAttribution(WingAttributionResult result) {
         if (isFinishing() || isDestroyed()) return;
-        String status;
-        switch (attribution.getStatus()) {
-            case ORGANIC: status = "自然量"; break;
-            case NON_ORGANIC: status = "非自然量"; break;
-            default: status = "归因获取中（尚未确定）";
-        }
-        attributionText.setText(status
-                + "\n媒体来源：" + display(attribution.getMediaSource())
-                + "\n广告活动：" + display(attribution.getCampaign())
-                + (error == null ? "" : "\n请求失败：" + error + "，保留当前结果"));
+        WingAttributionStatus status = result.getStatus();
+        String label = status == WingAttributionStatus.ORGANIC ? "自然量"
+                : status == WingAttributionStatus.NON_ORGANIC ? "非自然量" : "归因获取中";
+        attributionText.setText(label + "\n媒体来源：" + display(result.getMediaSource())
+                + "\n广告活动：" + display(result.getCampaign()));
     }
 
     private String display(String value) { return value == null ? "—" : value; }
 
-    private void message(String text) {
-        if (!isFinishing() && !isDestroyed()) messageText.setText(text);
+    private void message(String value) {
+        if (!isFinishing() && !isDestroyed()) messageText.setText(value);
     }
 
     private void renderReward() {
-        if (isFinishing() || isDestroyed() || rewardText == null) return;
-        int count = getSharedPreferences("cp_demo_rewards", MODE_PRIVATE).getInt("count", 0);
-        rewardText.setText("演示奖励回调累计：" + count + " 次");
+        if (rewardText == null || isFinishing() || isDestroyed()) return;
+        rewardText.setText("演示奖励累计：" + getSharedPreferences("cp_demo_rewards", MODE_PRIVATE)
+                .getInt("count", 0) + " 次");
     }
 
     @Override public void onResume() {
@@ -134,8 +137,12 @@ public class MainActivity extends Activity {
         renderReward();
     }
 
-    @Override public void onDestroy() {
-        releaseAttribution();
+    // 第 8.3 节。
+    @Override protected void onDestroy() {
+        if (attributionSubscription != null) {
+            attributionSubscription.close();
+            attributionSubscription = null;
+        }
         super.onDestroy();
     }
 }

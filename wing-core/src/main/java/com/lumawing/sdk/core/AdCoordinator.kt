@@ -28,7 +28,10 @@ internal class AdCoordinator(
     private fun dispatch(action: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action) }
     private fun safe(action: () -> Unit) { runCatching(action) }
     private fun error(code: WingErrorCode, stage: String = "ads", retryable: Boolean = false) = WingError(code, "ads", stage, retryable)
-    private fun deliver(listener: WingAdListener, problem: WingError) { diagnose(problem); safe { listener.onError(problem) } }
+    private fun deliver(listener: WingAdListener, problem: WingError, reportError: Boolean = true) {
+        if (reportError) diagnose(problem)
+        safe { listener.onError(problem) }
+    }
     private fun supported(type: WingAdType) = type != WingAdType.BANNER && type != WingAdType.NATIVE
     fun create(type: WingAdType, selected: WingAdPlacement?): WingAd = Handle(type, selected).also { dispatch { handles.add(it) } }
 
@@ -99,7 +102,8 @@ internal class AdCoordinator(
                         if (disposed || delegate !== ad) return@dispatch
                         if (placement.type == WingAdType.APP_OPEN) { started = false; dispose(this@Slot) }
                         trace("stage=ad.cache type=${placement.type.wireName} placement_ref=${DebugDiagnostics.reference(placement.id)} event=failed code=${error.code}")
-                        diagnose(error); complete(error)
+                        // The cache owns this failure; notifying each waiter must not log it again.
+                        diagnose(error); complete(error, reportError = false)
                     }
                 })
             } catch (failure: Throwable) {
@@ -108,19 +112,19 @@ internal class AdCoordinator(
                 throw failure
             }
         }
-        fun complete(problem: WingError?) { waiters.toList().forEach { it.finish(problem) } }
+        fun complete(problem: WingError?, reportError: Boolean = true) { waiters.toList().forEach { it.finish(problem, reportError) } }
     }
     private inner class Waiter(val handle: Handle, val slot: Slot, activity: Activity, val listener: WingAdListener) {
         val owner = WeakReference(activity)
         private var done = false
         val timeout = Runnable { finish(error(WingErrorCode.AD_LOAD_TIMEOUT, "wait", true)) }
-        fun finish(problem: WingError?) {
+        fun finish(problem: WingError?, reportError: Boolean = true) {
             if (done) return
             done = true; main.removeCallbacks(timeout); slot.waiters.remove(this)
             if (slot.placement.type == WingAdType.APP_OPEN && slot.waiters.isEmpty() &&
                 problem?.error in setOf(WingErrorCode.AD_LOAD_TIMEOUT, WingErrorCode.AD_REQUEST_CANCELED) && active?.slot !== slot) dispose(slot)
             if (problem == null) safe { listener.onLoaded() }
-            else deliver(listener, DebugDiagnostics.adError(problem, slot.placement.type, "load", slot.placement))
+            else deliver(listener, DebugDiagnostics.adError(problem, slot.placement.type, "load", slot.placement), reportError)
         }
     }
     private inner class Handle(val type: WingAdType, val selected: WingAdPlacement?) : WingAd {

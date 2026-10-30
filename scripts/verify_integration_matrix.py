@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Independent CP builds against staged Maven artifacts, including custom manifest overlays."""
 import json
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -9,12 +10,14 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def run_matrix(repository, snapshot, offline=False):
+def run_matrix(repository, snapshot, offline=False, *, agp='8.10.1', compile_sdk=36,
+               java_home=None, gradle_executable=None, cases=None, init_script=None,
+               label='', minified=False, java_target=17):
     version = (ROOT/'wing-version.properties').read_text().strip().split('=', 1)[1]
     results = []
     with tempfile.TemporaryDirectory(prefix='wing-cp-matrix-') as temporary:
-        for language, dsl, legacy in [('java', 'groovy', True), ('kotlin', 'kts', False), ('kotlin', 'groovy', False)]:
-            name = f'{language}-{dsl}'
+        for language, dsl, legacy in (cases or [('java', 'groovy', True), ('kotlin', 'kts', False), ('kotlin', 'groovy', False)]):
+            name = f'{label}{language}-{dsl}'
             home = Path(temporary)/name
             (home/'app/src/custom').mkdir(parents=True)
             (home/'app/src/beta').mkdir()
@@ -46,7 +49,7 @@ android {
 wingSdk { productCode.set("G1017") }
 '''
                 (home/'settings.gradle.kts').write_text(settings)
-                (home/'app/build.gradle.kts').write_text(app)
+                app_file = home/'app/build.gradle.kts'
             else:
                 old = "id 'com.lumawing.sdk' version providers.gradleProperty('wingSdkVersion').get()" if legacy else ''
                 repeated = f"repositories {{ maven {{ url=uri('{repository_url}') }} }}" if legacy else ''
@@ -73,7 +76,13 @@ android {
 wingSdk { productCode.set('G1017') }
 '''.replace('KOTLIN', kotlin)
                 (home/'settings.gradle').write_text(settings)
-                (home/'app/build.gradle').write_text(app)
+                app_file = home/'app/build.gradle'
+            app = app.replace('8.10.1', agp).replace('compileSdk=36', f'compileSdk={compile_sdk}').replace('compileSdk 36', f'compileSdk {compile_sdk}')
+            if java_target == 8:
+                app = app.replace('JavaVersion.VERSION_17', 'JavaVersion.VERSION_1_8')
+            # The SDK must not raise the host targetSdk or force its own Java source level.
+            app = app.replace('targetSdk=36', 'targetSdk=34').replace('targetSdk 36', 'targetSdk 34')
+            app_file.write_text(app)
             (home/'app/src/custom/Main.xml').write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowBackup="false" /></manifest>')
             (home/'app/src/beta/AndroidManifest.xml').write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowBackup="true" /></manifest>')
             if language == 'java':
@@ -82,23 +91,43 @@ wingSdk { productCode.set('G1017') }
                 (home/'app/src/main/java/example/Integration.kt').write_text('package example\nimport com.lumawing.sdk.WingSDK\nclass Integration { fun start(app: android.app.Application) { WingSDK.initialize(app); WingSDK.rewarded() } }')
             init = home/'fixture.init.gradle'
             init.write_text("allprojects { pluginManager.withPlugin('com.lumawing.sdk') { extensions.getByName('wingSdk').snapshotFile.set(file("+json.dumps(str(Path(snapshot).resolve()))+")) } }")
-            tasks = [':app:assembleAlphaDebug', ':app:assembleBetaDebug']
-            if language == 'kotlin' and dsl == 'groovy': tasks.append(':app:assembleAlphaRelease')
+            with init.open('a') as stream:
+                stream.write("\nallprojects { pluginManager.withPlugin('com.lumawing.sdk') { tasks.register('verifyWingHost') { doLast { "
+                    "assert rootProject.tasks.getByName('wingCheckUpdates').toolchains.get() == [" + json.dumps(f'{agp}:{compile_sdk}:24') + "]; "
+                    "assert android.defaultConfig.targetSdk == 34; "
+                    "} } } }\n")
+            tasks = [':app:assembleAlphaDebug', ':app:assembleBetaDebug', ':app:verifyWingHost']
+            if minified or (language == 'kotlin' and dsl == 'groovy'): tasks.append(':app:assembleAlphaRelease')
             logs = ROOT/'build/reports/delivery'; logs.mkdir(parents=True, exist_ok=True)
             logfile = logs/f'matrix-{name}.log'
             print(f'matrix {name}: running', flush=True)
             with logfile.open('w') as out:
-                command = [str(ROOT/'gradlew'), '-p', str(home), *tasks, '--init-script', str(init), '--console=plain']
+                command = [str(gradle_executable or ROOT/'gradlew'), '-p', str(home), *tasks, '--init-script', str(init), '--console=plain', '--max-workers=2']
+                if init_script: command += ['--init-script', str(Path(init_script).resolve())]
                 if offline: command.append('--offline')
-                code = subprocess.run(command, cwd=ROOT, stdout=out, stderr=subprocess.STDOUT).returncode
+                env = dict(os.environ)
+                if java_home: env['JAVA_HOME'] = str(java_home)
+                try:
+                    code = subprocess.run(command, cwd=ROOT, env=env, stdout=out, stderr=subprocess.STDOUT,
+                                          timeout=600).returncode
+                except subprocess.TimeoutExpired as error:
+                    raise RuntimeError(f'Matrix {name} exceeded 10 minutes; inspect {logfile}') from error
             if code: raise RuntimeError(f'Matrix {name} failed; inspect {logfile}')
             for variant, expected in [('alphaDebug', 'false'), ('betaDebug', 'true')]:
                 paths = list((home/f'app/build/intermediates/merged_manifests/{variant}').rglob('AndroidManifest.xml'))
                 if len(paths) != 1: raise RuntimeError(f'Missing merged manifest: {name}/{variant}')
-                value = ET.parse(paths[0]).getroot().find('application').get('{http://schemas.android.com/apk/res/android}allowBackup')
+                manifest = ET.parse(paths[0]).getroot()
+                value = manifest.find('application').get('{http://schemas.android.com/apk/res/android}allowBackup')
                 if value != expected: raise RuntimeError(f'Host manifest preference changed: {name}/{variant}={value}')
+                if manifest.find('uses-sdk').get('{http://schemas.android.com/apk/res/android}targetSdkVersion') != '34':
+                    raise RuntimeError(f'Host targetSdk changed: {name}/{variant}')
             if 'Missing class ' in logfile.read_text(): raise RuntimeError(f'Matrix {name} has missing classes')
-            results.append(dict(language=language, dsl=dsl, legacy_configuration=legacy, variants=tasks, host_manifest_preserved=True))
+            if java_target == 8 and language == 'java':
+                classes = list((home/'app/build/intermediates/javac/alphaDebug').rglob('Integration.class'))
+                if len(classes) != 1 or int.from_bytes(classes[0].read_bytes()[6:8], 'big') != 52:
+                    raise RuntimeError('Wing changed the host Java 8 compilation target.')
+            results.append(dict(language=language, dsl=dsl, agp=agp, compile_sdk=compile_sdk, java_target=java_target,
+                                legacy_configuration=legacy, variants=tasks, host_manifest_preserved=True, host_target_sdk_preserved=True))
             print(f'matrix {name}: passed', flush=True)
     return results
 

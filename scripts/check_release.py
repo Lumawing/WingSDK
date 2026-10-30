@@ -30,6 +30,14 @@ def check(root=ROOT, public_beta=False, maintenance=False):
     tests = report['tests']
     if not tests['tests'] or any(tests[k] for k in ['failures', 'errors', 'skipped']):
         raise ValueError('Tests must pass without skips.')
+    policy_file = root / 'wing-gradle-plugin/src/main/resources/wing-compatibility.json'
+    if policy_file.exists():
+        policy = json.loads(policy_file.read_text())
+        evidence = report.get('toolchain_matrix', {})
+        expected = {(r['agp'], r['gradle'], r['java']) for r in policy['toolchains']}
+        actual = {(r['agp'], r['gradle'], r['java']) for r in evidence.get('tuples', []) if r.get('passed')}
+        if evidence.get('policy_sha256') != hashlib.sha256(policy_file.read_bytes()).hexdigest() or actual != expected:
+            raise ValueError('Every advertised toolchain must pass independent consumer builds for this release.')
     archive = root / 'build/distributions' / report['archive']
     if hashlib.sha256(archive.read_bytes()).hexdigest() != report['sha256']:
         raise ValueError('Verified archive checksum does not match.')

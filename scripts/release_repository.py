@@ -18,7 +18,8 @@ from pathlib import Path
 from check_release import check, ROOT
 
 DEFAULT_REPOSITORY = 'https://wing-maven.cn-sh2.ufileos.com/'
-COMPATIBILITY = dict(gradle=['8.11.1'], agp=['8.10.1'], java=[17], compileSdkMin=36, minSdkMin=24)
+LEGACY_COMPATIBILITY = dict(gradle=['8.11.1'], agp=['8.10.1'], java=[17], compileSdkMin=36, minSdkMin=24)
+COMPATIBILITY = json.loads((ROOT / 'wing-gradle-plugin/src/main/resources/wing-compatibility.json').read_text())
 LIBRARIES = ['wing-api', 'wing-core', 'wing-adapter-firebase', 'wing-adapter-appsflyer', 'wing-adapter-topon', 'wingsdk']
 
 
@@ -112,7 +113,7 @@ def prepare(root=ROOT, repository=DEFAULT_REPOSITORY, maintenance=False, public_
     files[f'wing/releases/{version}.json'] = encode(metadata)
     # Historical metadata enables rollback to the previously uploaded 1.0.1 without changing its binaries.
     baseline = json.loads((root / 'releases/1.0.1.json').read_text())
-    files['wing/releases/1.0.1.json'] = encode(dict(schema=1, version='1.0.1', compatibility=COMPATIBILITY,
+    files['wing/releases/1.0.1.json'] = encode(dict(schema=1, version='1.0.1', compatibility=LEGACY_COMPATIBILITY,
         artifacts=[x for x in baseline['artifacts'] if x['path'].endswith(('.aar', '.jar', '.pom', '.module'))]))
     collision_check(repository, files)
     destination = root / 'build/manual-upload' / version

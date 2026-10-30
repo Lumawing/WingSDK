@@ -1,0 +1,14 @@
+{
+  "gradle": ["8.11.1"],
+  "agp": ["8.10.1"],
+  "java": [17],
+  "compileSdkMin": 35,
+  "minSdkMin": 24,
+  "toolchains": [
+    {"agp": "8.10.1", "gradle": "8.11.1", "java": 17},
+    {"agp": "8.10.1", "gradle": "8.11.1", "java": 21},
+    {"agp": "8.10.1", "gradle": "8.13", "java": 21},
+    {"agp": "8.13.2", "gradle": "8.13", "java": 17},
+    {"agp": "8.13.2", "gradle": "8.13", "java": 21}
+  ]
+}

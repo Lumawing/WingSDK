@@ -40,6 +40,39 @@ class ReleaseGateTest(unittest.TestCase):
     def test_complete_matching_evidence_passes(self):
         gate.check(self.root)
 
+    def toolchain_policy(self):
+        path = self.root / 'wing-gradle-plugin/src/main/resources/wing-compatibility.json'
+        path.parent.mkdir(parents=True)
+        rows = [dict(agp='8.10.1', gradle='8.11.1', java=17),
+                dict(agp='8.13.2', gradle='8.13', java=21)]
+        path.write_text(json.dumps(dict(toolchains=rows)))
+        return path, rows
+
+    def test_advertised_toolchain_requires_verification(self):
+        self.toolchain_policy()
+        with self.assertRaisesRegex(ValueError, 'Every advertised toolchain'):
+            gate.check(self.root)
+
+    def test_toolchain_evidence_must_cover_exact_policy(self):
+        path, rows = self.toolchain_policy()
+        evidence = dict(policy_sha256=hashlib.sha256(path.read_bytes()).hexdigest(),
+                        tuples=[dict(**r, passed=True) for r in rows])
+        self.report['toolchain_matrix'] = evidence
+        self.report_path.write_text(json.dumps(self.report))
+        gate.check(self.root)
+        evidence['tuples'][1]['passed'] = False
+        self.report_path.write_text(json.dumps(self.report))
+        with self.assertRaisesRegex(ValueError, 'Every advertised toolchain'):
+            gate.check(self.root)
+
+    def test_changed_toolchain_policy_invalidates_evidence(self):
+        path, rows = self.toolchain_policy()
+        self.report['toolchain_matrix'] = dict(policy_sha256='previous policy',
+            tuples=[dict(**r, passed=True) for r in rows])
+        self.report_path.write_text(json.dumps(self.report))
+        with self.assertRaisesRegex(ValueError, 'Every advertised toolchain'):
+            gate.check(self.root)
+
     def test_vendor_missing_classes_block_release(self):
         self.report['strict_missing_class_check_passed'] = False
         self.report_path.write_text(json.dumps(self.report))

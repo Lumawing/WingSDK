@@ -185,6 +185,7 @@ class AdCoordinatorTest {
         val first = handle(); val old = Events(); first.load(activity, old)
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
         assertEquals(listOf(WingErrorCode.AD_LOAD_TIMEOUT), old.errors)
+        assertEquals(listOf(WingErrorCode.AD_LOAD_TIMEOUT), diagnostics.map { it.error })
         assertEquals(0, vendor.ads.single().closes)
         val next = Events(); first.load(activity, next)
         vendor.ads.single().fill()
@@ -195,6 +196,7 @@ class AdCoordinatorTest {
         val first = handle(); val second = handle(); val a = Events(); val b = Events()
         first.load(activity, a); second.load(activity, b); first.close(); vendor.ads.single().fill()
         assertEquals(listOf(WingErrorCode.AD_REQUEST_CANCELED), a.errors)
+        assertEquals(listOf(WingErrorCode.AD_REQUEST_CANCELED), diagnostics.map { it.error })
         assertEquals(0, a.loaded); assertEquals(1, b.loaded); assertEquals(0, vendor.ads.single().closes)
     }
     @Test fun autoLoadFailureDoesNotAddAWingManualRetryLoop() {
@@ -204,6 +206,37 @@ class AdCoordinatorTest {
         val next = Events(); ad.load(activity, next); vendor.ads.single().fill()
         assertEquals(1, vendor.ads.single().loads); assertEquals(1, next.loaded)
         assertEquals(listOf(WingErrorCode.AD_NO_FILL), events.errors)
+    }
+    @Test fun sharedLoadFailureLogsOnceAndNotifiesEveryCallerWithFullVendorDetails() {
+        for (type in listOf(WingAdType.REWARDED, WingAdType.INTERSTITIAL, WingAdType.APP_OPEN)) {
+            diagnostics.clear()
+            val first = handle(type); val second = handle(type)
+            val callbacks = mutableListOf<WingError>()
+            val listener = object : WingAdListener {
+                override fun onError(error: WingError) { callbacks += error }
+            }
+            first.load(activity, listener); second.load(activity, listener)
+            val ad = vendor.ads.last()
+            val failure = WingError(WingErrorCode.AD_LOAD_FAILED, "topon", "load", details =
+                "vendor_code=4001 vendor_full_error=\nPangle platform_code=20001\nTopon Adx platform_code=10023")
+            ad.loadListener!!.onError(failure)
+            assertEquals(listOf(failure), diagnostics)
+            assertEquals(listOf(failure, failure), callbacks)
+            assertEquals(1, ad.loads)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(30))
+            first.close(); second.close()
+            assertEquals(listOf(failure), diagnostics)
+            assertEquals(2, callbacks.size)
+        }
+    }
+    @Test fun backgroundAutoLoadFailuresStillLogEveryAttemptWithoutWaitingCallers() {
+        coordinator.preload(activity)
+        val failure = WingError(WingErrorCode.AD_LOAD_FAILED, "topon", "load", details = "vendor_code=4001")
+        val ad = vendor.ads.first()
+        ad.loadListener!!.onError(failure)
+        ad.loadListener!!.onError(failure)
+        assertEquals(listOf(failure, failure), diagnostics)
+        assertEquals(1, ad.loads)
     }
     @Test fun loadAndCloseDuringPlaybackDoNotDestroyTheAdOrReleaseTheMutex() {
         val ad = filled(); val events = Events(); ad.show(activity, events)

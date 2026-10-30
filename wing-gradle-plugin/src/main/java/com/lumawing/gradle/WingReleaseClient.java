@@ -73,10 +73,13 @@ public final class WingReleaseClient {
     public static boolean compatible(Map<String, Object> release, String gradle, int java, List<String> android) {
         try {
             var c = (Map<String, Object>) release.get("compatibility");
-            if (android.isEmpty() || !((List<?>) c.get("gradle")).contains(gradle) || !((List<?>) c.get("java")).contains(java)) return false;
+            if (android.isEmpty()) return false;
+            boolean tuples = c.containsKey("toolchains");
+            if (!tuples && (!((List<?>) c.get("gradle")).contains(gradle) || !((List<?>) c.get("java")).contains(java))) return false;
             for (String toolchain : android) {
                 String[] t = toolchain.split(":");
-                if (!((List<?>) c.get("agp")).contains(t[0]) || Integer.parseInt(t[1]) < ((Number) c.get("compileSdkMin")).intValue()
+                if (t.length != 3 || (tuples ? !WingToolchain.verified(c, t[0], gradle, java) : !((List<?>) c.get("agp")).contains(t[0]))
+                    || Integer.parseInt(t[1]) < ((Number) c.get("compileSdkMin")).intValue()
                     || Integer.parseInt(t[2]) < ((Number) c.get("minSdkMin")).intValue()) return false;
             }
             return true;
