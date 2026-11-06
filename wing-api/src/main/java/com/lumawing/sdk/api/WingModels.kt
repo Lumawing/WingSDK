@@ -26,6 +26,11 @@ interface WingAttributionListener {
     fun onChanged(result: WingAttributionResult)
     fun onError(error: WingError) {}
 }
+/** Live vendor conversion callbacks only: register before initialize; no cached result is replayed. */
+interface WingConversionDataListener {
+    fun onSuccess(data: Map<String, @JvmSuppressWildcards Any?>)
+    fun onError(error: WingError) {}
+}
 enum class WingAdType(val wireName: String) {
     REWARDED("rewarded"), INTERSTITIAL("interstitial"), APP_OPEN("app_open"), BANNER("banner"), NATIVE("native")
 }

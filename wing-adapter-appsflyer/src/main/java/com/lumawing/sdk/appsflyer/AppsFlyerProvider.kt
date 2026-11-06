@@ -20,7 +20,39 @@ class AppsFlyerProvider : AttributionProvider {
     private var userId: String? = null
     private var result: (WingAttributionResult) -> Unit = {}
     private var error: (WingError) -> Unit = {}
+    private var conversionResult: (Map<String, Any?>) -> Unit = {}
+    private var conversionError: (WingError) -> Unit = {}
+    private var conversionActive: () -> Boolean = { false }
     override fun observe(onResult: (WingAttributionResult) -> Unit, onError: (WingError) -> Unit) { result = onResult; error = onError }
+    override fun observeConversionData(onResult: (Map<String, Any?>) -> Unit, onError: (WingError) -> Unit) =
+        observeConversionData(onResult, onError) { true }
+    override fun observeConversionData(onResult: (Map<String, Any?>) -> Unit, onError: (WingError) -> Unit,
+                                       isActive: () -> Boolean) {
+        conversionResult = onResult; conversionError = onError; conversionActive = isActive
+    }
+    internal fun conversionListener(): AppsFlyerConversionListener = object : AppsFlyerConversionListener {
+        override fun onConversionDataSuccess(data: MutableMap<String, Any>?) {
+            if (data == null) {
+                runCatching { if (conversionActive()) conversionError(WingError(WingErrorCode.ATTRIBUTION_DATA_INVALID, id, "conversion")) }
+                error(WingError(WingErrorCode.ATTRIBUTION_DATA_INVALID, id, "attribution", details = if (diagnosticDebug) "reason=unrecognized_af_status" else null))
+                return
+            }
+            // Forward before summary validation. UDL/GCD fields are useful even without af_status.
+            runCatching { if (conversionActive()) conversionResult(ConversionDataSnapshot.copy(data)) }
+            val organic = when ((data["af_status"] as? String)?.lowercase()) {
+                "organic" -> WingAttributionStatus.ORGANIC
+                "non-organic" -> WingAttributionStatus.NON_ORGANIC
+                else -> { runCatching { error(WingError(WingErrorCode.ATTRIBUTION_DATA_INVALID, id, "attribution", details = if (diagnosticDebug) "reason=unrecognized_af_status" else null)) }; return }
+            }
+            runCatching { result(WingAttributionResult(organic, data["media_source"]?.toString(), data["campaign"]?.toString(), "provider", System.currentTimeMillis())) }
+        }
+        override fun onConversionDataFail(message: String?) {
+            val failure = attributionFailure(message)
+            runCatching { if (conversionActive()) conversionError(failure) }; error(failure)
+        }
+        override fun onAppOpenAttribution(data: MutableMap<String, String>?) = Unit
+        override fun onAttributionFailure(message: String?) = Unit
+    }
     override fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit) {
         initialize(application, config, debug, null, complete)
     }
@@ -32,19 +64,7 @@ class AppsFlyerProvider : AttributionProvider {
             this.application = application
             sdk.setDebugLog(debug)
             if (!initialized) {
-                sdk.init(config.afKey, object : AppsFlyerConversionListener {
-                    override fun onConversionDataSuccess(data: MutableMap<String, Any>?) {
-                        val organic = when ((data?.get("af_status") as? String)?.lowercase()) {
-                            "organic" -> WingAttributionStatus.ORGANIC
-                            "non-organic" -> WingAttributionStatus.NON_ORGANIC
-                            else -> { error(WingError(WingErrorCode.ATTRIBUTION_DATA_INVALID, id, "attribution", details = if (diagnosticDebug) "reason=unrecognized_af_status" else null)); return }
-                        }
-                        result(WingAttributionResult(organic, data["media_source"]?.toString(), data["campaign"]?.toString(), "provider", System.currentTimeMillis()))
-                    }
-                    override fun onConversionDataFail(message: String?) { error(attributionFailure(message)) }
-                    override fun onAppOpenAttribution(data: MutableMap<String, String>?) = Unit
-                    override fun onAttributionFailure(message: String?) = Unit
-                }, application)
+                sdk.init(config.afKey, conversionListener(), application)
                 setUserId(userId); initialized = true
             }
             // Config is fetched asynchronously, often after the first onResume. The Activity

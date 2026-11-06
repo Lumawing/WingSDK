@@ -65,7 +65,7 @@ def scan_archive(data, sensitive, location="distribution"):
         for name in archive.namelist():
             if name.endswith("/"):
                 continue
-            if name.endswith(("wing/config.json", "google-services.json")) or "/.wing/" in name:
+            if name.endswith(("wing/config.json", "wing/firebase-bootstrap.json", "google-services.json")) or "/.wing/" in name:
                 raise RuntimeError(f"Product snapshot in {location}/{name}")
             body = archive.read(name)
             if name.endswith((".aar", ".jar", ".zip")):
@@ -77,7 +77,7 @@ def scan_archive(data, sensitive, location="distribution"):
 def test_totals():
     totals = dict(tests=0, failures=0, errors=0, skipped=0)
     roots = [ROOT / name / "build/test-results" for name in
-             ("wing-core", "wing-adapter-appsflyer", "wing-adapter-topon", "wing-gradle-plugin")]
+             ("wing-core", "wing-adapter-firebase", "wing-adapter-appsflyer", "wing-adapter-topon", "wing-gradle-plugin")]
     for directory in roots:
         files = list(directory.rglob("TEST-*.xml"))
         if not files:
@@ -127,7 +127,7 @@ def main():
             extra += [f"-PwingSnapshot={ci_snapshot}"]
         # Force a fresh R8 run, so missing-class evidence cannot disappear behind UP-TO-DATE.
         gradle("clean-demo", [":sample-app:clean"], extra)
-        log = gradle("build", [":wing-core:testDebugUnitTest", ":wing-adapter-appsflyer:testDebugUnitTest",
+        log = gradle("build", [":wing-core:testDebugUnitTest", ":wing-adapter-firebase:testDebugUnitTest", ":wing-adapter-appsflyer:testDebugUnitTest",
                      ":wing-adapter-topon:testDebugUnitTest", ":wing-gradle-plugin:test",
                      ":sample-app:assembleDebug", ":sample-app:assembleRelease", ":wing-core:lintDebug",
                      ":wingsdk:lintDebug", ":sample-app:lintDebug", "packageWingLocal"], extra)
@@ -152,7 +152,7 @@ def main():
             # Reuse the exact validated product snapshot, including for the first release build.
             consumer_extra += [f"-PwingSnapshot={ROOT / '.wing/config/release.json'}"]
         consumer = gradle("consumer", ["-p", "integration-smoke", ":app:clean", ":app:assembleDebug", ":app:assembleRelease",
-                          f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], consumer_extra)
+                          f"-PwingSdkVersion={VERSION}", f"-PwingMavenRepository={temp / 'consumer/maven-repository'}"], consumer_extra)
         # The CP demo follows the live guide and has no private repository override.
         # Test this candidate by changing only the disposable copy, never the real demo.
         shutil.copytree(ROOT / 'cp-demo', temp / 'consumer/cp-demo',
@@ -170,6 +170,8 @@ def main():
         cp_demo = gradle("cp-demo", ["-p", str(temp / "consumer/cp-demo"), ":app:assembleDebug",
                         ":app:assembleRelease", ":app:lintDebug"], cp_extra)
         matrix = run_matrix(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline)
+        push_matrix = run_matrix(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline,
+                                 cases=[('java', 'groovy', False), ('kotlin', 'kts', False)], label='push-', minified=True, push=True)
         toolchains = run_toolchains(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline)
         # Preserve the tested APK before the temporary independent checkout is removed.
         shutil.copy2(temp / "consumer/cp-demo/app/build/outputs/apk/debug/app-debug.apk",
@@ -194,7 +196,7 @@ def main():
         python_tests = subprocess.run(['python3', '-m', 'unittest', 'discover', '-s', 'scripts/tests'], cwd=ROOT, capture_output=True, text=True)
         (LOGS/'release-tests.log').write_text(python_tests.stdout + python_tests.stderr)
         if python_tests.returncode: raise RuntimeError('Release gate tests failed')
-        report.update(integration_matrix=matrix, toolchain_matrix=toolchains, maintenance_checks_passed=True)
+        report.update(integration_matrix=matrix, push_integration_matrix=push_matrix, toolchain_matrix=toolchains, maintenance_checks_passed=True)
         (OUT / f"WingSDK-{VERSION}-verification.json").write_text(json.dumps(report, indent=2) + "\n")
         print(json.dumps(report, indent=2), flush=True)
         if unknown or (args.strict_release and missing):

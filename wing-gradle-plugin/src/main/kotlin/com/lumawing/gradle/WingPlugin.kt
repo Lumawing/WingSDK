@@ -56,6 +56,13 @@ class WingPlugin : Plugin<Project> {
             }
         }
         project.pluginManager.withPlugin("com.android.application") {
+            // Constraints supply versions only when a host opts into these APIs; they add no FCM dependency.
+            project.dependencies.constraints.add("implementation", "com.google.firebase:firebase-messaging:25.1.1") {
+                because("Wing verified Firebase BoM 34.17.0 compatibility")
+            }
+            project.dependencies.constraints.add("implementation", "com.appsflyer:af-android-sdk:6.17.5") {
+                because("Wing remains the sole AppsFlyer initialization owner")
+            }
             val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
             val agp = components.pluginVersion.version
             val gradle = org.gradle.util.GradleVersion.current().version
@@ -107,7 +114,12 @@ class WingPlugin : Plugin<Project> {
                     }.sorted() })
                     reportFile.set(project.layout.buildDirectory.file("reports/wing/${variant.name}-dependencies.txt"))
                 }
-                task.configure { dependsOn(check) }
+                task.configure {
+                    dependsOn(check)
+                    messagingCoordinates.set(check.flatMap { it.coordinates }.map { values ->
+                        values.filter { it.startsWith("com.google.firebase:firebase-messaging:") }
+                    })
+                }
             }
         }
     }
@@ -153,9 +165,15 @@ abstract class WingDependenciesTask : DefaultTask() {
         for ((module, version) in expected) {
             if (values.none { it == "$module:$version" }) throw GradleException("WING-8003: Expected $module:$version; resolved ${values.filter { it.startsWith("$module:") }.ifEmpty { listOf("missing") }.joinToString()}. Remove conflicting overrides or contact Wing maintenance.")
         }
-        // Wing owns default Firebase initialization. Existing host services need a coordinated integration.
-        val hostServices = listOf("firebase-auth", "firebase-firestore", "firebase-database", "firebase-messaging", "firebase-crashlytics", "firebase-config", "firebase-perf")
-        val conflicts = values.filter { coordinate -> hostServices.any { coordinate.startsWith("com.google.firebase:$it:") } }
+        if (values.any { it.startsWith("com.google.firebase:firebase-messaging:") }) {
+            val messaging = mapOf("firebase-messaging" to "25.1.1", "firebase-common" to "22.2.0", "firebase-installations" to "19.1.2")
+            for ((module, version) in messaging) {
+                if ("com.google.firebase:$module:$version" !in values)
+                    throw GradleException("WING-8003: Push requires com.google.firebase:$module:$version from the Wing Firebase baseline. Remove conflicting overrides.")
+            }
+        }
+        // Messaging has an opt-in bootstrap path; other host services still need coordinated integration.
+        val conflicts = FirebaseModulePolicy.unsupported(values)
         if (conflicts.isNotEmpty()) throw GradleException("WING-8003: Host Firebase services require coordinated integration: ${conflicts.joinToString()}. Contact Wing maintenance before enabling them.")
         reportFile.get().asFile.apply { parentFile.mkdirs(); writeText(values.joinToString("\n", postfix = "\n")) }
     }
@@ -173,7 +191,8 @@ abstract class WingConfigTask : DefaultTask() {
     @get:OutputDirectory abstract val assetsDirectory: DirectoryProperty
     @get:OutputFile abstract val manifestFile: RegularFileProperty
     @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val hostManifests: ConfigurableFileCollection
-    init { sdkVersion.convention(WingRelease.version) }
+    @get:Input abstract val messagingCoordinates: ListProperty<String>
+    init { sdkVersion.convention(WingRelease.version); messagingCoordinates.convention(emptyList()) }
 
     @TaskAction fun prepare() {
         if (!productCode.get().matches(Regex("G[0-9]{1,63}"))) fail("WING-8005")
@@ -197,7 +216,15 @@ abstract class WingConfigTask : DefaultTask() {
             if (fetched > System.currentTimeMillis() + 60_000 || System.currentTimeMillis() - fetched > 7L * 86_400_000) fail("WING-8001")
             val config = envelope["config"] as Map<*, *>
             if (config["product_id"] != productCode.get() || config["package"] != applicationId.get() || config["platform"] != "android") fail("WING-8002")
-            val firebaseText = (config["firebase"] as Map<*, *>)["content"] as String
+            val firebaseSection = config["firebase"] as Map<*, *>
+            val pushEnabled = if (firebaseSection.containsKey("push_enabled")) firebaseSection["push_enabled"] as? Boolean
+                ?: throw GradleException("WING-8005: firebase.push_enabled must be a boolean.") else false
+            val hasMessaging = messagingCoordinates.get().isNotEmpty()
+            if (pushEnabled && !hasMessaging) throw GradleException("WING-8003: Push is enabled for this product. Add implementation 'com.google.firebase:firebase-messaging' without a version to the application module.")
+            if (!pushEnabled && hasMessaging) throw GradleException("WING-8003: firebase-messaging is present but firebase.push_enabled is false or missing. Enable push for this product before rebuilding, or remove the FCM dependency.")
+            if (hasMessaging && messagingCoordinates.get() != listOf("com.google.firebase:firebase-messaging:25.1.1"))
+                throw GradleException("WING-8003: Wing requires firebase-messaging:25.1.1; remove conflicting overrides.")
+            val firebaseText = firebaseSection["content"] as String
             if (firebaseText.toByteArray().size > 262_144) fail("WING-8005")
             val firebase = JsonSlurper().parseText(firebaseText) as Map<*, *>
             val client = (firebase["client"] as List<*>).map { it as Map<*, *> }.single {
@@ -210,6 +237,8 @@ abstract class WingConfigTask : DefaultTask() {
             listOf(config["appsflyer_dev_key"], config["admob_app_id"], topon["app_id"], topon["app_key"], appId, key, info["project_id"]).forEach {
                 if (it !is String || it.isBlank()) fail("WING-8005")
             }
+            val senderId = info["project_number"]?.toString()
+            if (pushEnabled && senderId.isNullOrBlank()) throw GradleException("WING-8005: Push requires project_number (Sender ID) in the Firebase configuration.")
             val placements = topon["placements"] as List<*>
             val ids = mutableSetOf<String>()
             placements.forEach { value ->
@@ -228,8 +257,22 @@ abstract class WingConfigTask : DefaultTask() {
             val res = resDirectory.file("values/wing.xml").get().asFile
             res.parentFile.mkdirs()
             res.writeText("<resources>\n" + values.entries.joinToString("\n") { (k, v) -> "<string name=\"$k\" translatable=\"false\">${xml(v)}</string>" } + "\n</resources>")
+            // These names are read before Application.onCreate through getIdentifier.
+            val keep = resDirectory.file("raw/wing_firebase_keep.xml").get().asFile
+            if (pushEnabled) {
+                keep.parentFile.mkdirs()
+                keep.writeText("<resources xmlns:tools=\"http://schemas.android.com/tools\" tools:keep=\"" +
+                    listOf("wing_product_code", "google_app_id", "google_api_key", "project_id", "gcm_defaultSenderId")
+                        .joinToString(",") { "@string/$it" } + "\" />")
+            } else if (keep.exists() && !keep.delete()) throw GradleException("WING-8005: Cannot remove stale push resources; clean and rebuild.")
             val asset = assetsDirectory.file("wing/config.json").get().asFile
             asset.parentFile.mkdirs(); asset.writeText(body)
+            val bootstrap = assetsDirectory.file("wing/firebase-bootstrap.json").get().asFile
+            if (pushEnabled) bootstrap.writeText(JsonOutput.toJson(linkedMapOf(
+                "schema" to 1, "product_code" to productCode.get(), "package" to applicationId.get(),
+                "app_id" to appId, "api_key" to key, "project_id" to info["project_id"],
+                "sender_id" to senderId, "storage_bucket" to info["storage_bucket"])))
+            else if (bootstrap.exists() && !bootstrap.delete()) throw GradleException("WING-8005: Cannot remove stale push bootstrap; clean and rebuild.")
             cache.parentFile.mkdirs(); cache.writeText(body)
             val digest = MessageDigest.getInstance("SHA-256").digest(body.toByteArray()).joinToString("") { "%02x".format(it) }
             assetsDirectory.file("wing/build-info.txt").get().asFile.writeText("WingSDK=${sdkVersion.get()}\nconfig_sha256=$digest\n")
@@ -242,12 +285,28 @@ abstract class WingConfigTask : DefaultTask() {
                 setFeature("http://xml.org/sax/features/external-parameter-entities", false)
             }
             hostManifests.files.filter { it.isFile }.forEach { host ->
-                val node = factory.newDocumentBuilder().parse(host).getElementsByTagName("application").item(0) as? org.w3c.dom.Element
+                val document = factory.newDocumentBuilder().parse(host)
+                val node = document.getElementsByTagName("application").item(0) as? org.w3c.dom.Element
                 node?.getAttributeNS("http://schemas.android.com/apk/res/android", "allowBackup")?.takeIf { it.isNotBlank() }?.let { backup = it }
+                if (pushEnabled) {
+                    val services = document.getElementsByTagName("service")
+                    for (i in 0 until services.length) {
+                        val service = services.item(i) as org.w3c.dom.Element
+                        val actions = service.getElementsByTagName("action")
+                        val messaging = (0 until actions.length).any {
+                            (actions.item(it) as org.w3c.dom.Element).getAttributeNS("http://schemas.android.com/apk/res/android", "name") == "com.google.firebase.MESSAGING_EVENT"
+                        }
+                        val process = service.getAttributeNS("http://schemas.android.com/apk/res/android", "process")
+                        val mainProcess = node?.getAttributeNS("http://schemas.android.com/apk/res/android", "process").orEmpty().ifBlank { applicationId.get() }
+                        if (messaging && process.isNotBlank() && process != mainProcess)
+                            throw GradleException("WING-8005: Firebase messaging must run in the application's default process. Remove android:process from the messaging Service.")
+                    }
+                }
             }
             manifestFile.get().asFile.apply {
                 parentFile.mkdirs()
-                writeText("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"><application android:allowBackup=\"${xml(backup)}\" tools:replace=\"android:allowBackup\" /></manifest>")
+                val provider = if (pushEnabled) "<provider android:name=\"com.lumawing.sdk.firebase.WingFirebaseBootstrapProvider\" android:authorities=\"${xml(applicationId.get())}.wing.firebase.bootstrap\" android:exported=\"false\" android:initOrder=\"100\" />" else ""
+                writeText("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"><application android:allowBackup=\"${xml(backup)}\" tools:replace=\"android:allowBackup\">$provider</application></manifest>")
             }
         } catch (e: GradleException) { throw e }
         catch (e: Exception) { throw GradleException("WING-8005: Configuration or host manifest validation failed (${e.javaClass.simpleName}). Check product settings and manifest paths.") }

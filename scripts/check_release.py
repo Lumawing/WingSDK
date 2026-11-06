@@ -76,6 +76,9 @@ def check(root=ROOT, public_beta=False, maintenance=False):
     required = ['first_launch_attribution', 'rewarded', 'interstitial', 'app_open',
                 'firebase_revenue', 'appsflyer_revenue', 'upgrade_preserves_ledger',
                 'minified_consumer', 'supported_devices']
+    if tuple(map(int, version.split('-')[0].split('.'))) >= (1, 1, 0):
+        required += ['push_background_data', 'push_offline_bootstrap', 'gcd_runtime_forwarding',
+                     'direct_deep_link', 'deferred_deep_link', 'udl_gcd_dedup']
     if runtime.get('version') != version or not runtime.get('approved_by') or runtime.get('tested_distribution_sha256') != report['sha256']:
         raise ValueError('Runtime acceptance must identify the version, reviewer and tested artifact.')
     for name in required:

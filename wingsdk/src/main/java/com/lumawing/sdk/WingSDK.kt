@@ -7,6 +7,7 @@ import com.lumawing.sdk.core.WingEngine
 import com.lumawing.sdk.core.InitializationDispatcher
 import com.lumawing.sdk.core.DebugDiagnostics
 import com.lumawing.sdk.core.CustomEventValidation
+import com.lumawing.sdk.core.ConversionDataListeners
 import com.lumawing.sdk.firebase.FirebaseProvider
 import com.lumawing.sdk.topon.TopOnProvider
 import com.lumawing.sdk.wingsdk.BuildConfig
@@ -21,6 +22,7 @@ object WingSDK {
     private var userId: String? = null
     private val statusListeners = mutableListOf<DeferredStatus>()
     private val attributionListeners = mutableListOf<DeferredAttribution>()
+    private val conversionDataListeners = ConversionDataListeners()
     @JvmStatic @Synchronized fun setDebugEnabled(enabled: Boolean) { debug = enabled; engine?.setDebug(enabled) }
     @JvmStatic @Synchronized fun setUserId(value: String) { userId = value; engine?.setUserId(value) }
     @JvmStatic @Synchronized fun clearUserId() { userId = null; engine?.setUserId(null) }
@@ -36,7 +38,11 @@ object WingSDK {
             }
         }) {
             synchronized(this) {
-                val current = engine ?: WingEngine(application, FirebaseProvider(), AppsFlyerProvider(), TopOnProvider()).also {
+                val af = if (engine == null) AppsFlyerProvider().also {
+                    it.observeConversionData(conversionDataListeners::success, conversionDataListeners::error,
+                        conversionDataListeners::hasListeners)
+                } else null
+                val current = engine ?: WingEngine(application, FirebaseProvider(), af!!, TopOnProvider()).also {
                     engine = it; it.setDebug(debug); it.setUserId(userId)
                     statusListeners.forEach { deferred -> deferred.attach(it) }
                     attributionListeners.forEach { deferred -> deferred.attach(it) }
@@ -50,6 +56,9 @@ object WingSDK {
     /** Full accepted config, including credentials; null before config is available or when Debug is off. */
     @JvmStatic fun getDebugConfig(): WingDebugConfig? = engine?.getDebugConfig()
     @JvmStatic fun getAttribution(): WingAttributionResult = engine?.getAttribution() ?: WingAttributionResult()
+    /** Register in Application before initialize. Live GCD events, delivered on the main thread. */
+    @JvmStatic fun addConversionDataListener(listener: WingConversionDataListener): WingSubscription =
+        conversionDataListeners.add(listener)
     @JvmStatic @Synchronized fun addStatusListener(listener: WingStatusListener): WingSubscription {
         return engine?.addStatusListener(listener) ?: DeferredStatus(listener).also {
             statusListeners.add(it); it.notifyInitial()

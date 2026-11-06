@@ -40,6 +40,20 @@ class ReleaseGateTest(unittest.TestCase):
     def test_complete_matching_evidence_passes(self):
         gate.check(self.root)
 
+    def test_optional_capability_release_requires_its_own_runtime_evidence(self):
+        (self.root/'wing-version.properties').write_text('sdkVersion=1.1.0')
+        self.report['version'] = '1.1.0'
+        (self.root/'build/distributions/WingSDK-1.1.0-verification.json').write_text(json.dumps(self.report))
+        self.runtime['version'] = '1.1.0'
+        self.runtime_path.write_text(json.dumps(self.runtime))
+        with self.assertRaisesRegex(ValueError, 'push_background_data'):
+            gate.check(self.root)
+        for name in ['push_background_data', 'push_offline_bootstrap', 'gcd_runtime_forwarding',
+                     'direct_deep_link', 'deferred_deep_link', 'udl_gcd_dedup']:
+            self.runtime['checks'][name] = dict(passed=True, evidence='fixture evidence')
+        self.runtime_path.write_text(json.dumps(self.runtime))
+        gate.check(self.root)
+
     def toolchain_policy(self):
         path = self.root / 'wing-gradle-plugin/src/main/resources/wing-compatibility.json'
         path.parent.mkdir(parents=True)

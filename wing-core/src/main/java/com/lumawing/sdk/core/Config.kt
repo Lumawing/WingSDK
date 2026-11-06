@@ -9,7 +9,8 @@ class WingFailure(val wingError: WingError) : Exception(wingError.code)
 fun fail(code: WingErrorCode, module: String = "config", stage: String = "validate"): Nothing =
     throw WingFailure(WingError(code, module, stage))
 
-data class FirebaseConfig(val appId: String, val apiKey: String, val projectId: String, val senderId: String?, val storageBucket: String?)
+data class FirebaseConfig(val appId: String, val apiKey: String, val projectId: String, val senderId: String?, val storageBucket: String?,
+    val pushEnabled: Boolean = false)
 data class WingConfig(
     val productCode: String, val packageName: String, val firebase: FirebaseConfig,
     val afKey: String, val topOnId: String, val topOnKey: String, val adMobId: String,
@@ -20,12 +21,13 @@ data class WingConfig(
             .joinToString("") { "${it.length}:$it" }.toByteArray()).joinToString("") { "%02x".format(it) }
     fun sameIdentity(other: WingConfig): Boolean = productCode == other.productCode && packageName == other.packageName &&
         firebase.appId == other.firebase.appId && firebase.projectId == other.firebase.projectId && firebase.apiKey == other.firebase.apiKey &&
+        (!(firebase.pushEnabled || other.firebase.pushEnabled) || firebase.senderId == other.firebase.senderId) &&
         adMobId == other.adMobId && afKey == other.afKey && topOnId == other.topOnId && topOnKey == other.topOnKey
 }
 data class ConfigSnapshot(val config: WingConfig, val raw: String, val fetchedAt: Long, val source: String)
 
 object ConfigParser {
-    fun parse(raw: String, productCode: String, packageName: String): WingConfig {
+    @JvmOverloads fun parse(raw: String, productCode: String, packageName: String, packagedPushEnabled: Boolean? = null): WingConfig {
         if (!productCode.matches(Regex("G[0-9]{1,63}"))) fail(WingErrorCode.INVALID_PRODUCT_CODE)
         try {
             val json = JsonParser.parseString(raw).asJsonObject
@@ -34,7 +36,13 @@ object ConfigParser {
             if (required(json, "product_id") != productCode) fail(WingErrorCode.PRODUCT_ID_MISMATCH)
             if (required(json, "package") != packageName) fail(WingErrorCode.PACKAGE_MISMATCH)
             if (required(json, "platform") != "android") fail(WingErrorCode.PLATFORM_MISMATCH)
-            val firebaseText = required(json.getAsJsonObject("firebase"), "content")
+            val firebaseSection = json.getAsJsonObject("firebase")
+            // A remote response cannot add/remove an installed package's push capability.
+            val pushEnabled = packagedPushEnabled ?: firebaseSection.get("push_enabled")?.let {
+                if (!it.isJsonPrimitive || !it.asJsonPrimitive.isBoolean) fail(WingErrorCode.CONFIG_RESPONSE_INVALID)
+                it.asBoolean
+            } ?: false
+            val firebaseText = required(firebaseSection, "content")
             if (firebaseText.toByteArray().size > 262_144) fail(WingErrorCode.CONFIG_RESPONSE_INVALID)
             val firebase = JsonParser.parseString(firebaseText).asJsonObject
             val client = firebase.getAsJsonArray("client").map { it.asJsonObject }.singleOrNull {
@@ -43,7 +51,8 @@ object ConfigParser {
             val info = firebase.getAsJsonObject("project_info")
             val fb = FirebaseConfig(required(client.getAsJsonObject("client_info"), "mobilesdk_app_id"),
                 required(client.getAsJsonArray("api_key").first().asJsonObject, "current_key"), required(info, "project_id"),
-                info.get("project_number")?.asString, info.get("storage_bucket")?.asString)
+                info.get("project_number")?.asString, info.get("storage_bucket")?.asString, pushEnabled)
+            if (pushEnabled && fb.senderId.isNullOrBlank()) fail(WingErrorCode.CONFIG_REQUIRED_FIELD_MISSING)
             val digest = MessageDigest.getInstance("SHA-256").digest(raw.toByteArray()).joinToString("") { "%02x".format(it) }
             val topon = json.getAsJsonObject("topon")
             val placements = topon.getAsJsonArray("placements").map {

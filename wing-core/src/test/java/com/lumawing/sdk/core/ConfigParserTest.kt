@@ -21,6 +21,41 @@ class ConfigParserTest {
         try { action(); fail("Expected ${code.code}") } catch (e: WingFailure) { assertEquals(code, e.wingError.error) }
     }
     @Test fun partialPlacementsAreValid() { assertEquals(listOf(WingAdType.REWARDED), parse().placements.map { it.type }) }
+    @Test fun pushIsOptInAndDoesNotChangeExistingIdentityScope() {
+        val before = parse(); assertFalse(before.firebase.pushEnabled)
+        val json = fixture(); json.getAsJsonObject("firebase").addProperty("push_enabled", true)
+        val after = parse(json); assertTrue(after.firebase.pushEnabled)
+        assertTrue(before.sameIdentity(after)); assertEquals(before.identityDigest, after.identityDigest)
+        assertTrue(before.sameIdentity(before.copy(firebase = before.firebase.copy(senderId = "another"))))
+        assertFalse(after.sameIdentity(after.copy(firebase = after.firebase.copy(senderId = "another"))))
+    }
+    @Test fun runtimePushCapabilityComesFromPackageNotRemoteOrCachedSwitch() {
+        for (remote in listOf(true, false)) {
+            val json = fixture(); json.getAsJsonObject("firebase").addProperty("push_enabled", remote)
+            assertFalse(ConfigParser.parse(gson.toJson(json), "G1", "com.test.demo", false).firebase.pushEnabled)
+            assertTrue(ConfigParser.parse(gson.toJson(json), "G1", "com.test.demo", true).firebase.pushEnabled)
+        }
+        val json = fixture(); val section = json.getAsJsonObject("firebase")
+        section.addProperty("push_enabled", "remote-field-does-not-control-installed-capability")
+        val firebase = JsonParser.parseString(section.get("content").asString).asJsonObject
+        firebase.getAsJsonObject("project_info").remove("project_number")
+        section.addProperty("content", gson.toJson(firebase))
+        // The legacy analytics-only path did not require a Sender ID.
+        assertFalse(ConfigParser.parse(gson.toJson(json), "G1", "com.test.demo", false).firebase.pushEnabled)
+        error(WingErrorCode.CONFIG_REQUIRED_FIELD_MISSING) {
+            ConfigParser.parse(gson.toJson(json), "G1", "com.test.demo", true)
+        }
+    }
+    @Test fun pushRequiresStrictBooleanAndSenderId() {
+        val json = fixture(); val section = json.getAsJsonObject("firebase")
+        section.addProperty("push_enabled", "true")
+        error(WingErrorCode.CONFIG_RESPONSE_INVALID) { parse(json) }
+        section.addProperty("push_enabled", true)
+        val firebase = JsonParser.parseString(section.get("content").asString).asJsonObject
+        firebase.getAsJsonObject("project_info").remove("project_number")
+        section.addProperty("content", gson.toJson(firebase))
+        error(WingErrorCode.CONFIG_REQUIRED_FIELD_MISSING) { parse(json) }
+    }
     @Test fun allFiveAreOptional() {
         val json = fixture(); json.getAsJsonObject("topon").add("placements", JsonArray())
         assertTrue(parse(json).placements.isEmpty())

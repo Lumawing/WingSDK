@@ -2,8 +2,6 @@ package com.lumawing.sdk.firebase
 
 import android.app.Application
 import android.os.Bundle
-import com.google.firebase.FirebaseApp
-import com.google.firebase.FirebaseOptions
 import com.google.firebase.analytics.FirebaseAnalytics
 import com.lumawing.sdk.api.*
 import com.lumawing.sdk.core.*
@@ -15,18 +13,11 @@ class FirebaseProvider : AnalyticsProvider {
     override fun initialize(application: Application, config: WingConfig, debug: Boolean, complete: (WingError?) -> Unit) {
         DebugDiagnostics.protect(config.firebase.apiKey, config.afKey, config.topOnKey)
         try {
-            val existing = FirebaseApp.getApps(application).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
-            if (existing != null && (existing.options.applicationId != config.firebase.appId || existing.options.projectId != config.firebase.projectId)) {
-                complete(WingError(WingErrorCode.CONFIG_IDENTITY_REBUILD_REQUIRED, id, "initialize")); return
-            }
-            if (existing == null) {
-                FirebaseApp.initializeApp(application, FirebaseOptions.Builder().setApplicationId(config.firebase.appId)
-                    .setApiKey(config.firebase.apiKey).setProjectId(config.firebase.projectId)
-                    .apply { config.firebase.senderId?.let(::setGcmSenderId); config.firebase.storageBucket?.let(::setStorageBucket) }.build())
-            }
+            FirebaseIdentity.ensure(application, config.firebase)
             analytics = FirebaseAnalytics.getInstance(application)
             analytics?.setAnalyticsCollectionEnabled(true); setUserId(userId); complete(null)
-        } catch (failure: Exception) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize", details = if (debug) DebugDiagnostics.exception(failure) else null)) }
+        } catch (failure: WingFailure) { complete(failure.wingError) }
+        catch (failure: Exception) { complete(WingError(WingErrorCode.MODULE_INIT_FAILED, id, "initialize", details = if (debug) DebugDiagnostics.exception(failure) else null)) }
     }
     override fun setDebug(enabled: Boolean) = Unit // DebugView is controlled by the device property.
     override fun setUserId(userId: String?) { this.userId = userId; analytics?.setUserId(userId) }

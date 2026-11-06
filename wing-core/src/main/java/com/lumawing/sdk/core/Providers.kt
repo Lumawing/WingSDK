@@ -24,6 +24,9 @@ interface AttributionProvider : AnalyticsProvider {
     /** AF installation ID, independent of conversion/attribution results. */
     fun installationId(): String? = null
     fun observe(onResult: (WingAttributionResult) -> Unit, onError: (WingError) -> Unit)
+    fun observeConversionData(onResult: (Map<String, Any?>) -> Unit, onError: (WingError) -> Unit) = Unit
+    fun observeConversionData(onResult: (Map<String, Any?>) -> Unit, onError: (WingError) -> Unit,
+                              isActive: () -> Boolean) = observeConversionData(onResult, onError)
     /** Deferred initialization must start against an already-resumed Activity, if present. */
     fun initialize(application: Application, config: WingConfig, debug: Boolean, activity: Activity?, complete: (WingError?) -> Unit) =
         initialize(application, config, debug, complete)

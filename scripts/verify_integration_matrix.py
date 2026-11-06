@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Independent CP builds against staged Maven artifacts, including custom manifest overlays."""
 import json
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -10,10 +11,23 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def manifest_contract_digest(manifest):
+    """Compare declarations, ignoring XML order and equivalent split <queries> blocks."""
+    def node(element):
+        children = [node(child) for child in element]
+        if element.tag == 'manifest':
+            query_children = [entry for child in children if child[0] == 'queries' for entry in child[3]]
+            children = [child for child in children if child[0] != 'queries']
+            if query_children:
+                children.append(('queries', [], '', sorted(query_children, key=repr)))
+        return (element.tag, sorted(element.attrib.items()), (element.text or '').strip(), sorted(children, key=repr))
+    return hashlib.sha256(json.dumps(node(manifest), sort_keys=True).encode()).hexdigest()
+
+
 def run_matrix(repository, snapshot, offline=False, *, agp='8.10.1', compile_sdk=36,
                java_home=None, gradle_executable=None, cases=None, init_script=None,
-               label='', minified=False, java_target=17):
-    version = (ROOT/'wing-version.properties').read_text().strip().split('=', 1)[1]
+               label='', minified=False, java_target=17, push=False, version=None, push_switch=None, debug_only=False):
+    version = version or (ROOT/'wing-version.properties').read_text().strip().split('=', 1)[1]
     results = []
     with tempfile.TemporaryDirectory(prefix='wing-cp-matrix-') as temporary:
         for language, dsl, legacy in (cases or [('java', 'groovy', True), ('kotlin', 'kts', False), ('kotlin', 'groovy', False)]):
@@ -82,22 +96,66 @@ wingSdk { productCode.set('G1017') }
                 app = app.replace('JavaVersion.VERSION_17', 'JavaVersion.VERSION_1_8')
             # The SDK must not raise the host targetSdk or force its own Java source level.
             app = app.replace('targetSdk=36', 'targetSdk=34').replace('targetSdk 36', 'targetSdk 34')
+            if push:
+                app += '\ndependencies { implementation("com.google.firebase:firebase-messaging"); implementation("com.appsflyer:af-android-sdk") }\n'
+                # Also exercise resource shrinking: bootstrap identity resources must survive.
+                app += '\nandroid.buildTypes.getByName("release").isShrinkResources = true\n' if dsl == 'kts' else '\nandroid.buildTypes.release.shrinkResources = true\n'
             app_file.write_text(app)
-            (home/'app/src/custom/Main.xml').write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowBackup="false" /></manifest>')
+            host_components = ''
+            if push:
+                host_components = '<service android:name="example.HostMessagingService" android:exported="false"><intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter></service>'
+                (home/'app/src/main/java/example/HostMessagingService.java').write_text('package example; public class HostMessagingService extends com.google.firebase.messaging.FirebaseMessagingService {}')
+            (home/'app/src/custom/Main.xml').write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowBackup="false">'+host_components+'</application></manifest>')
             (home/'app/src/beta/AndroidManifest.xml').write_text('<manifest xmlns:android="http://schemas.android.com/apk/res/android"><application android:allowBackup="true" /></manifest>')
             if language == 'java':
-                (home/'app/src/main/java/example/Integration.java').write_text('package example; import com.lumawing.sdk.WingSDK; public class Integration { public void start(android.app.Application app) { WingSDK.initialize(app); WingSDK.rewarded(); } }')
+                source_file = home/'app/src/main/java/example/Integration.java'
+                source_file.write_text('''package example;
+import com.lumawing.sdk.WingSDK; import com.lumawing.sdk.api.*; import java.util.Map;
+public class Integration { public void start(android.app.Application app) {
+    WingSubscription subscription = WingSDK.addConversionDataListener(new WingConversionDataListener() {
+        @Override public void onSuccess(Map<String, Object> data) {}
+        @Override public void onError(WingError error) {}
+    });
+    WingSDK.initialize(app); WingSDK.rewarded(); subscription.close();
+} }''')
+                if not push:
+                    source_file.write_text('''package example;
+import com.lumawing.sdk.WingSDK;
+public class Integration { public void start(android.app.Application app) {
+    WingSDK.initialize(app); WingSDK.rewarded(); WingSDK.interstitial(); WingSDK.appOpen();
+} }''')
             else:
-                (home/'app/src/main/java/example/Integration.kt').write_text('package example\nimport com.lumawing.sdk.WingSDK\nclass Integration { fun start(app: android.app.Application) { WingSDK.initialize(app); WingSDK.rewarded() } }')
+                source_file = home/'app/src/main/java/example/Integration.kt'
+                source_file.write_text('''package example
+import com.lumawing.sdk.WingSDK
+import com.lumawing.sdk.api.*
+class Integration { fun start(app: android.app.Application) {
+    val subscription = WingSDK.addConversionDataListener(object : WingConversionDataListener {
+        override fun onSuccess(data: Map<String, Any?>) {}
+    })
+    WingSDK.initialize(app); WingSDK.rewarded(); subscription.close()
+} }''')
+                if not push:
+                    source_file.write_text('''package example
+import com.lumawing.sdk.WingSDK
+class Integration { fun start(app: android.app.Application) {
+    WingSDK.initialize(app); WingSDK.rewarded(); WingSDK.interstitial(); WingSDK.appOpen()
+} }''')
             init = home/'fixture.init.gradle'
-            init.write_text("allprojects { pluginManager.withPlugin('com.lumawing.sdk') { extensions.getByName('wingSdk').snapshotFile.set(file("+json.dumps(str(Path(snapshot).resolve()))+")) } }")
+            selected_snapshot = Path(snapshot).resolve()
+            if push or push_switch is not None:
+                envelope = json.loads(selected_snapshot.read_text())
+                envelope['config']['firebase']['push_enabled'] = push if push_switch is None else push_switch
+                selected_snapshot = home/'push-fixture.json'
+                selected_snapshot.write_text(json.dumps(envelope))
+            init.write_text("allprojects { pluginManager.withPlugin('com.lumawing.sdk') { extensions.getByName('wingSdk').snapshotFile.set(file("+json.dumps(str(selected_snapshot))+")) } }")
             with init.open('a') as stream:
                 stream.write("\nallprojects { pluginManager.withPlugin('com.lumawing.sdk') { tasks.register('verifyWingHost') { doLast { "
                     "assert rootProject.tasks.getByName('wingCheckUpdates').toolchains.get() == [" + json.dumps(f'{agp}:{compile_sdk}:24') + "]; "
                     "assert android.defaultConfig.targetSdk == 34; "
                     "} } } }\n")
             tasks = [':app:assembleAlphaDebug', ':app:assembleBetaDebug', ':app:verifyWingHost']
-            if minified or (language == 'kotlin' and dsl == 'groovy'): tasks.append(':app:assembleAlphaRelease')
+            if not debug_only and (minified or (language == 'kotlin' and dsl == 'groovy')): tasks.append(':app:assembleAlphaRelease')
             logs = ROOT/'build/reports/delivery'; logs.mkdir(parents=True, exist_ok=True)
             logfile = logs/f'matrix-{name}.log'
             print(f'matrix {name}: running', flush=True)
@@ -113,21 +171,41 @@ wingSdk { productCode.set('G1017') }
                 except subprocess.TimeoutExpired as error:
                     raise RuntimeError(f'Matrix {name} exceeded 10 minutes; inspect {logfile}') from error
             if code: raise RuntimeError(f'Matrix {name} failed; inspect {logfile}')
+            manifest_digests = {}
+            manifest_contracts = {}
             for variant, expected in [('alphaDebug', 'false'), ('betaDebug', 'true')]:
                 paths = list((home/f'app/build/intermediates/merged_manifests/{variant}').rglob('AndroidManifest.xml'))
                 if len(paths) != 1: raise RuntimeError(f'Missing merged manifest: {name}/{variant}')
                 manifest = ET.parse(paths[0]).getroot()
+                manifest_digests[variant] = hashlib.sha256(ET.canonicalize(ET.tostring(manifest, encoding='unicode'), strip_text=True).encode()).hexdigest()
+                manifest_contracts[variant] = manifest_contract_digest(manifest)
                 value = manifest.find('application').get('{http://schemas.android.com/apk/res/android}allowBackup')
                 if value != expected: raise RuntimeError(f'Host manifest preference changed: {name}/{variant}={value}')
                 if manifest.find('uses-sdk').get('{http://schemas.android.com/apk/res/android}targetSdkVersion') != '34':
                     raise RuntimeError(f'Host targetSdk changed: {name}/{variant}')
+                names = [node.get('{http://schemas.android.com/apk/res/android}name') for node in manifest.findall('application/provider')]
+                if ('com.lumawing.sdk.firebase.WingFirebaseBootstrapProvider' in names) != push:
+                    raise RuntimeError(f'Push bootstrap registration mismatch: {name}/{variant}')
+                if 'com.google.firebase.provider.FirebaseInitProvider' in names:
+                    raise RuntimeError(f'Duplicate default Firebase initializer: {name}/{variant}')
+                assets = list((home/f'app/build/generated').rglob('firebase-bootstrap.json'))
+                if bool(assets) != push: raise RuntimeError(f'Push bootstrap asset mismatch: {name}')
+            dependency_report = home/'app/build/reports/wing/alphaDebug-dependencies.txt'
+            coordinates = dependency_report.read_text().splitlines()
+            third_party = sorted(x for x in coordinates if not x.startswith('com.lumawing:'))
+            if not push and any(x.startswith('com.google.firebase:firebase-messaging:') for x in third_party):
+                raise RuntimeError(f'FCM was added to a host that did not opt in: {name}')
             if 'Missing class ' in logfile.read_text(): raise RuntimeError(f'Matrix {name} has missing classes')
             if java_target == 8 and language == 'java':
                 classes = list((home/'app/build/intermediates/javac/alphaDebug').rglob('Integration.class'))
                 if len(classes) != 1 or int.from_bytes(classes[0].read_bytes()[6:8], 'big') != 52:
                     raise RuntimeError('Wing changed the host Java 8 compilation target.')
             results.append(dict(language=language, dsl=dsl, agp=agp, compile_sdk=compile_sdk, java_target=java_target,
-                                legacy_configuration=legacy, variants=tasks, host_manifest_preserved=True, host_target_sdk_preserved=True))
+                                legacy_configuration=legacy, variants=tasks, host_manifest_preserved=True, host_target_sdk_preserved=True,
+                                push_fixture=push, bootstrap_registration_verified=True, uses_conversion_listener=push,
+                                third_party_coordinates=third_party, merged_manifest_sha256=manifest_digests,
+                                manifest_contract_sha256=manifest_contracts, version=version))
+            (logs/f'matrix-{name}.json').write_text(json.dumps(results[-1], indent=2)+'\n')
             print(f'matrix {name}: passed', flush=True)
     return results
 

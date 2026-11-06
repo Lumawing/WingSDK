@@ -1,6 +1,7 @@
 package com.lumawing.gradle;
 
 import groovy.json.JsonOutput;
+import groovy.json.JsonSlurper;
 import org.gradle.testkit.runner.GradleRunner;
 import org.junit.Rule;
 import org.junit.Test;
@@ -52,5 +53,65 @@ public class WingConfigTaskTest {
         Path directory = prepare("com.wrong.demo");
         String output = GradleRunner.create().withProjectDir(directory.toFile()).withPluginClasspath().withArguments("generate", "--offline", "--console=plain").buildAndFail().getOutput();
         assertTrue(output.contains("WING-8002")); assertFalse(output.contains("fake-af"));
+    }
+    @SuppressWarnings("unchecked")
+    private void push(Path directory, Object enabled, boolean messaging, boolean sender) throws Exception {
+        Path fixture = directory.resolve("fixture.json");
+        Map<String, Object> envelope = (Map<String, Object>) new JsonSlurper().parseText(Files.readString(fixture));
+        Map<String, Object> config = (Map<String, Object>) envelope.get("config");
+        Map<String, Object> section = (Map<String, Object>) config.get("firebase");
+        section.put("push_enabled", enabled);
+        Map<String, Object> firebase = (Map<String, Object>) new JsonSlurper().parseText((String) section.get("content"));
+        if (sender) ((Map<String, Object>) firebase.get("project_info")).put("project_number", "123");
+        section.put("content", JsonOutput.toJson(firebase));
+        Files.writeString(fixture, JsonOutput.toJson(envelope));
+        Files.writeString(directory.resolve("build.gradle"), "\ntasks.named('generate') { messagingCoordinates.set(" +
+            (messaging ? "['com.google.firebase:firebase-messaging:25.1.1']" : "[]") + ") }\n", java.nio.file.StandardOpenOption.APPEND);
+    }
+    private String run(Path directory, boolean fails) {
+        GradleRunner runner = GradleRunner.create().withProjectDir(directory.toFile()).withPluginClasspath()
+            .withArguments("generate", "--offline", "--console=plain");
+        return (fails ? runner.buildAndFail() : runner.build()).getOutput();
+    }
+    @Test public void pushGeneratesOnlyBootstrapAndRemovalCleansStaleOutput() throws Exception {
+        Path directory = prepare("com.test.demo"); push(directory, true, true, true); run(directory, false);
+        Path bootstrap = directory.resolve("build/generated/assets/wing/firebase-bootstrap.json");
+        String manifest = Files.readString(directory.resolve("build/generated/AndroidManifest.xml"));
+        assertTrue(manifest.contains("WingFirebaseBootstrapProvider"));
+        assertTrue(manifest.contains("com.test.demo.wing.firebase.bootstrap"));
+        assertTrue(manifest.contains("android:exported=\"false\""));
+        assertFalse(manifest.contains("MESSAGING_EVENT"));
+        assertTrue(Files.readString(bootstrap).contains("sender_id"));
+        push(directory, false, false, true); run(directory, false);
+        assertFalse(Files.exists(bootstrap));
+        assertFalse(Files.readString(directory.resolve("build/generated/AndroidManifest.xml")).contains("WingFirebaseBootstrapProvider"));
+    }
+    @Test public void enabledPushRequiresHostMessaging() throws Exception {
+        Path directory = prepare("com.test.demo"); push(directory, true, false, true);
+        String output = run(directory, true); assertTrue(output.contains("WING-8003")); assertTrue(output.contains("Add implementation"));
+    }
+    @Test public void hostMessagingRequiresProductOptIn() throws Exception {
+        Path directory = prepare("com.test.demo"); push(directory, false, true, true);
+        String output = run(directory, true); assertTrue(output.contains("WING-8003")); assertTrue(output.contains("false or missing"));
+    }
+    @Test public void malformedSwitchIsNotSilentlyEnabled() throws Exception {
+        Path directory = prepare("com.test.demo"); push(directory, "true", true, true);
+        assertTrue(run(directory, true).contains("push_enabled must be a boolean"));
+    }
+    @Test public void enabledPushRequiresSenderIdentity() throws Exception {
+        Path directory = prepare("com.test.demo"); push(directory, true, true, false);
+        String output = run(directory, true); assertTrue(output.contains("WING-8005")); assertTrue(output.contains("Sender ID"));
+    }
+    @Test public void backgroundServiceCannotSilentlyRunOutsideFirebaseProcess() throws Exception {
+        Path directory = prepare("com.test.demo"); push(directory, true, true, true);
+        Files.writeString(directory.resolve("AndroidManifest.xml"), """
+            <manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
+              <service android:name="com.test.Push" android:process=":push">
+                <intent-filter><action android:name="com.google.firebase.MESSAGING_EVENT" /></intent-filter>
+              </service>
+            </application></manifest>
+            """);
+        Files.writeString(directory.resolve("build.gradle"), "\ntasks.named('generate') { hostManifests.from(file('AndroidManifest.xml')) }\n", java.nio.file.StandardOpenOption.APPEND);
+        assertTrue(run(directory, true).contains("application's default process"));
     }
 }
