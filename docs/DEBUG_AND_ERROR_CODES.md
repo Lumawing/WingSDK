@@ -125,6 +125,8 @@ Android 错误映射依据锁定的 TopOn 6.6.22.3 ErrorCode 常量，不能套�
 | WING-5005 | REVENUE_STORAGE_FAILED | 账本或暂存写入失败 | 诊断存储状态，不重复扣量 |
 | WING-5006 | REVENUE_RETRY_EXHAUSTED | 明确未提交的重试次数耗尽 | 保留 failed 记录至队列清理；维护方排查模块状态 |
 | WING-5007 | REVENUE_VENDOR_REQUEST_FAILED | AF 请求回调失败 | Debug 含厂商数字错误码和事件摘要；不由 Wing 复制重发 |
+| WING-5008 | REVENUE_CALLBACK_FAILED | 可选收益快照或 CP 收益回调异常 | Debug 查看 snapshot/client 阶段；不重试 CP 回调，不中断标准事件和广告流程 |
+| WING-5009 | REVENUE_CALLBACK_LIMIT | 可选收益监听或单次展示去重容量达到上限 | 最多保留 64 次展示、每次 256 个不同曝光；超限释放监听并诊断，不影响原有标准收益 |
 | WING-6001 | NOT_IMPLEMENTED | 非标准事件接口暂未实现 | 不视为上报成功，不重试刷日志 |
 | WING-7001 | THIRD_PARTY_LOG_CONTROL_UNAVAILABLE | 某平台缺少所需日志控制能力 | 查询支持范围或设备侧操作 |
 | WING-7002 | DEBUG_RESTART_REQUIRED | 该平台调试变更需重启 | 需要完整日志时重启 Demo |

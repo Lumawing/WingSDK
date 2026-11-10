@@ -23,6 +23,7 @@ internal class AdCoordinator(
     private val handles = java.util.Collections.newSetFromMap(java.util.WeakHashMap<Handle, Boolean>())
     private var active: Session? = null
     private val sessions = mutableSetOf<Session>()
+    private var revenueCallbacks: AdRevenueCallbacks? = null
     private var stopped = false
     val showing: Boolean get() = active != null
     private fun dispatch(action: () -> Unit) { if (Looper.myLooper() == Looper.getMainLooper()) action() else main.post(action) }
@@ -70,6 +71,7 @@ internal class AdCoordinator(
     }
     fun shutdown() {
         stopped = true
+        revenueCallbacks?.close(); revenueCallbacks = null
         handles.toList().forEach { it.close() }
         sessions.toList().forEach { it.release() }; active = null
         slots.values.toList().forEach(::dispose)
@@ -199,7 +201,7 @@ internal class AdCoordinator(
                 bound = chosen; displayOwner = WeakReference(activity)
                 session = Session(slot, listener).also { active = it; sessions.add(it) }
                 trace("stage=ad.show type=${type.wireName} placement_ref=${DebugDiagnostics.reference(chosen.id)}")
-                slot.delegate!!.show(activity, container, session)
+                slot.delegate!!.show(activity, container, session.providerListener())
             } catch (e: WingFailure) { session?.abort(e.wingError) ?: deliver(listener, contextual(e.wingError, "show", chosen)) }
             catch (_: Exception) { session?.abort(error(WingErrorCode.AD_SHOW_FAILED)) ?: deliver(listener, contextual(error(WingErrorCode.AD_SHOW_FAILED), "show", chosen)) }
             catch (_: LinkageError) { session?.abort(error(WingErrorCode.AD_SHOW_FAILED)) ?: deliver(listener, contextual(error(WingErrorCode.AD_SHOW_FAILED), "show", chosen)) }
@@ -220,6 +222,14 @@ internal class AdCoordinator(
             visible.width().toLong() * visible.height() * 4 < area * 3) fail(WingErrorCode.AD_CONTAINER_INVALID, "ads", "container")
     }
     private inner class Session(val slot: Slot, private var listener: WingAdListener?) : WingAdListener {
+        private var revenue: AdRevenueCallbacks.Display? = null
+        fun providerListener(): WingAdListener {
+            val subscriber = listener as? WingAdRevenueListener ?: return this
+            if (slot.placement.type != WingAdType.REWARDED && slot.placement.type != WingAdType.INTERSTITIAL) return this
+            val callbacks = revenueCallbacks ?: AdRevenueCallbacks(main, diagnose, trace).also { revenueCallbacks = it }
+            val display = callbacks.open(slot.placement, subscriber).also { revenue = it }
+            return RevenueDisplayListener(this, display)
+        }
         private var ended = false
         private var failed = false
         private var shown = false
@@ -251,6 +261,7 @@ internal class AdCoordinator(
         }
         private fun finish() {
             ended = true
+            revenue?.finish(); revenue = null
             if (active === this) active = null
             if (slot.retired || slot.placement.type == WingAdType.APP_OPEN) dispose(slot)
         }

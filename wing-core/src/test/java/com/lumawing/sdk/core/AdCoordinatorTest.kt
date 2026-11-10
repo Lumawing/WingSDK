@@ -350,6 +350,66 @@ class AdCoordinatorTest {
         ad.show(owner, host, events)
         assertEquals("errors=${events.errors} root=${host.rootView === decor} attached=${host.isAttachedToWindow} shown=${host.isShown} alpha=${host.alpha} visible=$visible rect=$rect decor=${decor.width}x${decor.height}", 1, vendor.ads.single().shows)
     }
+    private fun revenue(type: WingAdType, id: String) = WingAdRevenue(
+        "show-request", id, id, false, config.placements.single { it.type == type }.id,
+        "actual-placement", "network-unit", type, java.math.BigDecimal("0.001"), "USD",
+        java.math.BigDecimal("0.001"), "Network", 2, "exact")
+    private fun revenueManager() = AdCoordinator::class.java.getDeclaredField("revenueCallbacks")
+        .apply { isAccessible = true }.get(coordinator)
+    @Test fun ordinaryCpNeverCreatesRevenueSubscriptionAndKeepsImmediateCloseRelease() {
+        val ad = filled(WingAdType.INTERSTITIAL); val events = Events()
+        ad.show(activity, events)
+        val original = vendor.ads.single().showListener!!
+        assertFalse(original is WingAdRevenueListener); assertNull(revenueManager())
+        original.onClosed()
+        assertNull(original.javaClass.getDeclaredField("listener").apply { isAccessible = true }.get(original))
+        assertEquals(1, events.closed); assertNull(revenueManager())
+    }
+    @Test fun optionalRevenueIsPerShowAndLateIncomeCannotReachTheNextListener() {
+        for (type in listOf(WingAdType.REWARDED, WingAdType.INTERSTITIAL)) {
+            val ad = filled(type); val contexts = mutableListOf<String>(); var normalClosed = 0
+            fun listener(context: String) = object : WingAdRevenueListener {
+                override fun onRevenuePaid(info: WingAdRevenue) { contexts += context }
+                override fun onClosed() { normalClosed++ }
+            }
+            ad.show(activity, listener("unlock"))
+            val delegate = vendor.ads.last(); val old = delegate.showListener as WingAdRevenueListener
+            old.onClosed(); delegate.fill(); ad.show(activity, listener("ordinary"))
+            val next = delegate.showListener as WingAdRevenueListener
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
+            old.onRevenuePaid(revenue(type, "$type:first")); next.onRevenuePaid(revenue(type, "$type:second"))
+            old.onRevenuePaid(revenue(type, "$type:first"))
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf("unlock", "ordinary"), contexts)
+            assertEquals(1, normalClosed); next.onClosed()
+        }
+    }
+    @Test fun splashAndLoadOnlyListenersDoNotOptIntoRevenue() {
+        var revenues = 0
+        val listener = object : WingAdRevenueListener { override fun onRevenuePaid(info: WingAdRevenue) { revenues++ } }
+        val rewardAd = handle(); rewardAd.load(activity, listener)
+        assertNull(revenueManager()); assertFalse(vendor.ads.last().loadListener is WingAdRevenueListener)
+        val splashAd = filled(WingAdType.APP_OPEN); splashAd.show(activity, listener)
+        assertFalse(vendor.ads.last().showListener is WingAdRevenueListener)
+        assertNull(revenueManager()); assertEquals(0, revenues)
+    }
+    @Test fun realPaidNotificationIsNotGatedByShowErrorOrActivityDestruction() {
+        val ad = filled(WingAdType.INTERSTITIAL); var revenues = 0
+        ad.show(activity, object : WingAdRevenueListener { override fun onRevenuePaid(info: WingAdRevenue) { revenues++ } })
+        val original = vendor.ads.last().showListener as WingAdRevenueListener
+        coordinator.activityDestroyed(activity)
+        original.onError(WingError(WingErrorCode.AD_SHOW_FAILED))
+        original.onRevenuePaid(revenue(WingAdType.INTERSTITIAL, "paid-before-error"))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1, revenues); assertFalse(coordinator.showing)
+    }
+    @Test fun shuttingDownAfterVendorPaidBeforeMainDeliveryCancelsOnlyPublicNotification() {
+        val ad = filled(); var revenues = 0
+        ad.show(activity, object : WingAdRevenueListener { override fun onRevenuePaid(info: WingAdRevenue) { revenues++ } })
+        (vendor.ads.last().showListener as WingAdRevenueListener).onRevenuePaid(revenue(WingAdType.REWARDED, "queued"))
+        coordinator.shutdown(); shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(0, revenues)
+    }
     class FocusedActivity : Activity() { override fun hasWindowFocus() = true }
     private class Events : WingAdListener {
         var loaded = 0; var rewards = 0; var closed = 0

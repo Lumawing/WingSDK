@@ -26,7 +26,8 @@ def manifest_contract_digest(manifest):
 
 def run_matrix(repository, snapshot, offline=False, *, agp='8.10.1', compile_sdk=36,
                java_home=None, gradle_executable=None, cases=None, init_script=None,
-               label='', minified=False, java_target=17, push=False, version=None, push_switch=None, debug_only=False):
+               label='', minified=False, java_target=17, push=False, version=None, push_switch=None, debug_only=False,
+               revenue=False):
     version = version or (ROOT/'wing-version.properties').read_text().strip().split('=', 1)[1]
     results = []
     with tempfile.TemporaryDirectory(prefix='wing-cp-matrix-') as temporary:
@@ -141,6 +142,46 @@ import com.lumawing.sdk.WingSDK
 class Integration { fun start(app: android.app.Application) {
     WingSDK.initialize(app); WingSDK.rewarded(); WingSDK.interstitial(); WingSDK.appOpen()
 } }''')
+            if revenue:
+                # Keep this client reachable in minified builds; compiling then stripping it
+                # would not validate the optional interface/getters under R8.
+                if language == 'java':
+                    (home/'app/src/main/java/example/RevenueClient.java').write_text('''package example;
+import com.lumawing.sdk.WingSDK;
+import com.lumawing.sdk.api.*;
+public class RevenueClient {
+    public static void show(android.app.Activity activity, final boolean aboutUnlock) {
+        WingSDK.interstitial().show(activity, new WingAdRevenueListener() {
+            @Override public void onRevenuePaid(WingAdRevenue info) {
+                consume(info.getAmount(), info.getCurrency(), info.getImpressionId(),
+                        info.getAmountUsd(), info.getPrecision(), info.getCreativeType(), aboutUnlock);
+            }
+            @Override public void onError(WingError error) {}
+        });
+    }
+    private static void consume(Object... values) { android.util.Log.d("Client", java.util.Arrays.toString(values)); }
+}
+''')
+                else:
+                    (home/'app/src/main/java/example/RevenueClient.kt').write_text('''package example
+import com.lumawing.sdk.WingSDK
+import com.lumawing.sdk.api.*
+class RevenueClient {
+    fun show(activity: android.app.Activity, aboutUnlock: Boolean) {
+        WingSDK.rewarded().show(activity, object : WingAdRevenueListener {
+            override fun onRevenuePaid(info: WingAdRevenue) {
+                android.util.Log.d("Client", listOf(info.amount, info.currency, info.impressionId,
+                    info.amountUsd, info.precision, info.creativeType, aboutUnlock).toString())
+            }
+            override fun onReward() {}
+        })
+    }
+}
+''')
+                (home/'app/revenue.pro').write_text('-keep class example.RevenueClient { *; }\n')
+                with app_file.open('a') as stream:
+                    stream.write('\nandroid.buildTypes.getByName("release").proguardFile("revenue.pro")\n' if dsl == 'kts'
+                                 else '\nandroid.buildTypes.release.proguardFile("revenue.pro")\n')
             init = home/'fixture.init.gradle'
             selected_snapshot = Path(snapshot).resolve()
             if push or push_switch is not None:
@@ -203,6 +244,7 @@ class Integration { fun start(app: android.app.Application) {
             results.append(dict(language=language, dsl=dsl, agp=agp, compile_sdk=compile_sdk, java_target=java_target,
                                 legacy_configuration=legacy, variants=tasks, host_manifest_preserved=True, host_target_sdk_preserved=True,
                                 push_fixture=push, bootstrap_registration_verified=True, uses_conversion_listener=push,
+                                uses_revenue_listener=revenue,
                                 third_party_coordinates=third_party, merged_manifest_sha256=manifest_digests,
                                 manifest_contract_sha256=manifest_contracts, version=version))
             (logs/f'matrix-{name}.json').write_text(json.dumps(results[-1], indent=2)+'\n')

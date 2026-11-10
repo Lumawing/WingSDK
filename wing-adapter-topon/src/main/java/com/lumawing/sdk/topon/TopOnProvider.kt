@@ -3,6 +3,7 @@ package com.lumawing.sdk.topon
 import android.app.*
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import android.view.*
 import android.widget.FrameLayout
 import com.applovin.sdk.AppLovinSdk
@@ -12,7 +13,6 @@ import com.secmtp.sdk.core.api.*
 import com.secmtp.sdk.interstitial.api.*
 import com.secmtp.sdk.rewardvideo.api.*
 import com.secmtp.sdk.splashad.api.*
-import java.math.BigDecimal
 
 class TopOnProvider : AdsProvider {
     private var application: Application? = null
@@ -105,22 +105,11 @@ private class TopOnAd(val placement: WingAdPlacement,
         ad.entryAdScenario(null)
         return true
     }
-    private fun revenueForDisplay(): ATAdRevenueListener {
-        val identity = DisplayRevenueIdentity()
-        return object : ATAdRevenueListener {
-            override fun onAdRevenuePaid(info: ATAdInfo) {
-                if (placement.type == WingAdType.APP_OPEN) return
-                val raw = info.ecpm
-                if (!raw.isFinite() || raw < 0) return
-                val currency = info.currency.orEmpty().trim().uppercase(java.util.Locale.US)
-                val usdEcpm = runCatching { info.getEcpm(ATAdConst.CURRENCY.USD) }.getOrNull()?.takeIf { it.isFinite() && it >= 0 }
-                    ?: raw.takeIf { currency == "USD" }
-                val id = identity.id(info.showId)
-                onPaid(PaidImpression("${placement.id}:$id", placement.id, placement.type, info.networkName.orEmpty(), currency,
-                    BigDecimal.valueOf(raw).movePointLeft(3), usdEcpm?.let { BigDecimal.valueOf(it).movePointLeft(3) }, usdEcpm?.let(BigDecimal::valueOf), info.networkPlacementId))
-            }
+    private fun revenueForDisplay(listener: WingAdListener): ATAdRevenueListener =
+        DisplayPaidRevenueListener(placement, onPaid, listener as? WingAdRevenueListener) { error ->
+            if (debug()) DebugDiagnostics.lines(error).forEach { Log.e("WingSDK", it) }
+            else Log.e("WingSDK", error.code)
         }
-    }
     fun loaded() { if (!closed) loadListener?.onLoaded() }
     fun failed(error: AdError) { if (!closed) loadListener?.onError(TopOnErrors.load(error.code, detail(error))) }
     private fun detail(error: AdError?): String? = if (debug() && error != null) {
@@ -165,7 +154,7 @@ private class TopOnAd(val placement: WingAdPlacement,
                 override fun onRewardedVideoAdClosed(info: ATAdInfo) = listener.onClosed()
                 override fun onRewardedVideoAdPlayClicked(info: ATAdInfo) = listener.onClicked()
                 override fun onReward(info: ATAdInfo) = listener.onReward()
-            }, revenueForDisplay())
+            }, revenueForDisplay(listener))
             WingAdType.INTERSTITIAL -> ATInterstitialAutoAd.show(activity, placement.id, ATShowConfig.Builder().build(), object : ATInterstitialAutoEventListener() {
                 override fun onInterstitialAdClicked(info: ATAdInfo) = listener.onClicked()
                 override fun onInterstitialAdShow(info: ATAdInfo) = listener.onShown()
@@ -173,7 +162,7 @@ private class TopOnAd(val placement: WingAdPlacement,
                 override fun onInterstitialAdVideoStart(info: ATAdInfo) = Unit
                 override fun onInterstitialAdVideoEnd(info: ATAdInfo) = Unit
                 override fun onInterstitialAdVideoError(error: AdError) = listener.onError(TopOnErrors.show(error.code, detail(error)))
-            }, revenueForDisplay())
+            }, revenueForDisplay(listener))
             WingAdType.APP_OPEN -> {
                 showListener = listener
                 val host = container ?: FrameLayout(activity).also { overlay ->

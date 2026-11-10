@@ -8,6 +8,7 @@ internal class DisplayRevenueIdentity {
     private var fallbackUsed = false
     private var firstShowId: String? = null
     private var lastIdentity: String? = null
+    fun isFallback(id: String): Boolean = id == fallback
     @Synchronized fun id(showId: String?): String {
         if (!showId.isNullOrBlank()) {
             if (firstShowId == null) firstShowId = showId
