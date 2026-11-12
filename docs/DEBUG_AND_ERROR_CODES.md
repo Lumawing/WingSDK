@@ -87,6 +87,7 @@ Android 错误映射依据锁定的 TopOn 6.6.22.3 ErrorCode 常量，不能套�
 | WING-1010 | CONFIG_NOT_FOUND | 配置未找到或尚未同步 | 核对 Code，按规则使用有效缓存 |
 | WING-1011 | CONFIG_UNAVAILABLE | 没有可用的运行快照 | 暂停 SDK 能力，宿主继续运行 |
 | WING-1012 | CONFIG_IDENTITY_REBUILD_REQUIRED | 运行身份与包内绑定不一致 | 拒绝热切，重新构建发布 |
+| WING-1013 | CONFIG_REVENUE_RULE_INVALID | 可选渠道收益规则格式错误，已回退产品默认规则；不阻止初始化 | 修正对应渠道的两个数字字段；Debug 日志包含无效规则数量和 key |
 | WING-2001 | SDK_NOT_READY | Wing 尚未具备所需能力 | 查询状态，不无限等待 |
 | WING-2002 | INIT_TIMEOUT | 预留；当前不对第三方初始化设置统一超时 | 查询各模块状态 |
 | WING-2003 | MODULE_INIT_FAILED | 三方模块初始化失败 | 维护方核对配置与平台反馈 |

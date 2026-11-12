@@ -36,8 +36,7 @@ class RevenueLedgerTest {
         val af = drain("appsflyer"); val fb = drain("firebase")
         assertEquals(listOf("0.0048", "0.004", "0.004"), amounts(af.filterNot { it.cumulative }))
         assertEquals(listOf("0.0128"), amounts(af.filter { it.cumulative }))
-        assertEquals(4, fb.count { !it.cumulative })
-        assertEquals(af.filter { it.cumulative }, fb.filter { it.cumulative })
+        assertEquals(af, fb)
         record("imp-1", "0.006")
         assertTrue(drain("firebase").isEmpty()); assertTrue(drain("appsflyer").isEmpty())
         assertTrue(errors.isEmpty())
@@ -75,6 +74,7 @@ class RevenueLedgerTest {
         record("2", "0.1", policy = RevenuePolicy(BigDecimal.ZERO, BigDecimal("100")))
         val af = drain("appsflyer")
         assertEquals(listOf("0.0048", "0"), amounts(af))
+        assertEquals(af, drain("firebase"))
         assertFalse(af.any { it.cumulative })
     }
     @Test fun ambiguousVendorHandoffIsNotBlindlyReplayedAfterReopen() {
@@ -173,7 +173,7 @@ class RevenueLedgerTest {
         record("filtered", "0.004")
         record("zero", "0.1", policy = RevenuePolicy(BigDecimal.ZERO, BigDecimal("100")))
         val fb = drain("firebase"); val af = drain("appsflyer")
-        assertEquals(listOf("0.004", "0.1"), amounts(fb))
+        assertEquals(af, fb)
         assertEquals(listOf("0"), amounts(af))
         assertFalse(fb.any { it.cumulative }); assertFalse(af.any { it.cumulative })
     }
@@ -190,13 +190,53 @@ class RevenueLedgerTest {
         assertEquals(fb.filter { it.cumulative }, af.filter { it.cumulative })
     }
 
-    @Test fun unavailableUsdRetainsOnlyFirebaseOriginalSingleEvent() {
-        ledger.record("product-install-account", TestFixtures.paid("1", "1").copy(currency = "CNY", usd = null, usdEcpm = null),
-            TestFixtures.config.policy, null, setOf("firebase", "appsflyer"))
-        val fb = drain("firebase").single()
-        assertFalse(fb.cumulative); assertEquals("CNY", fb.currency)
+    @Test fun unavailableUsdOrEcpmSkipsBothTargetsWithoutInventingRevenue() {
+        for (paid in listOf(TestFixtures.paid("missing-usd", "1").copy(currency = "CNY", usd = null),
+            TestFixtures.paid("missing-ecpm", "1").copy(usdEcpm = null))) {
+            ledger.record("product-install-account", paid, TestFixtures.config.policy, null, setOf("firebase", "appsflyer"))
+        }
+        assertTrue(drain("firebase").isEmpty())
         assertTrue(drain("appsflyer").isEmpty())
-        assertEquals(WingErrorCode.USD_VALUE_UNAVAILABLE, errors.single().error)
+        assertEquals(listOf(WingErrorCode.USD_VALUE_UNAVAILABLE, WingErrorCode.USD_VALUE_UNAVAILABLE), errors.map { it.error })
+    }
+
+    @Test fun nonUsdPaidValuesUseTheSameProvidedUsdForBothTargets() {
+        val paid = TestFixtures.paid("converted", "0.02").copy(amount = BigDecimal("0.14"), currency = "CNY")
+        ledger.record("product-install-account", paid, TestFixtures.config.policy, null, setOf("firebase", "appsflyer"))
+        val af = drain("appsflyer")
+        assertEquals(listOf("0.016", "0.016"), amounts(af))
+        assertTrue(af.all { it.currency == "USD" })
+        assertEquals(af, drain("firebase"))
+    }
+
+    @Test fun duplicateCallbackAfterRuleChangeDoesNotRecalculateFilteredOrPendingIncome() {
+        record("filtered", "0.004")
+        record("pending", "0.006")
+        val noDeduction = RevenuePolicy(BigDecimal.ZERO, BigDecimal.ZERO)
+        record("filtered", "0.004", policy = noDeduction)
+        record("pending", "0.006", policy = noDeduction)
+        record("next", "0.006", policy = noDeduction)
+        val af = drain("appsflyer")
+        assertEquals(listOf("0.0048", "0.006", "0.0108"), amounts(af))
+        assertEquals(af, drain("firebase"))
+    }
+
+    @Test fun legacyPendingFirebasePayloadIsNotRewrittenOnUpgrade() {
+        record("legacy", "0.006")
+        val db = ledger.writableDatabase
+        // A 1.2.0 queue contains Firebase raw revenue alongside AF net revenue.
+        db.rawQuery("SELECT id,payload FROM outbox WHERE target='firebase'", null).use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            val gson = com.google.gson.Gson()
+            val event = gson.fromJson(cursor.getString(1), RevenueEvent::class.java)
+            db.execSQL("UPDATE outbox SET payload=? WHERE id=?", arrayOf(gson.toJson(event.copy(amount = BigDecimal("0.006"))), cursor.getLong(0)))
+        }
+        ledger.close(); ledger = RevenueLedger(app, errors::add)
+        record("new", "0.006", policy = RevenuePolicy(BigDecimal.ZERO, BigDecimal.ZERO))
+        val fb = drain("firebase"); val af = drain("appsflyer")
+        assertEquals(listOf("0.006", "0.006", "0.0108"), amounts(fb))
+        assertEquals(listOf("0.0048", "0.006", "0.0108"), amounts(af))
+        assertEquals(fb.drop(1), af.drop(1))
     }
 
     @Test fun versionThreeMigrationPreservesPendingPayloadsAndSharedBalance() {

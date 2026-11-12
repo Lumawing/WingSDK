@@ -170,6 +170,8 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     }
     private fun startModules() {
         val config = snapshot?.config ?: return
+        if (config.revenueRules.invalidEntryCount > 0) diagnose(WingError(WingErrorCode.CONFIG_REVENUE_RULE_INVALID,
+            "config", "revenue.rules", details = "invalid_entries=${config.revenueRules.invalidEntryCount} keys=${config.revenueRules.invalidEntries.joinToString { DebugDiagnostics.sanitize(it) }} fallback=product_default"))
         val starts = mutableListOf<Pair<String, Int>>()
         // V1 validates all three providers before starting any of them.
         // Module availability comes from valid configuration, never a fabricated user grant.
@@ -261,10 +263,16 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         if (stopped) return@dispatch
         val config = snapshot?.config ?: return@dispatch
         val user = userId
+        // Capture both inputs on the main thread before queueing storage work. Later callbacks
+        // and refreshes must not recalculate this impression or any existing outbox payload.
+        val currentAttribution = attribution
+        val policy = config.revenueRules.select(currentAttribution, config.policy)
+        if (value.type == WingAdType.REWARDED || value.type == WingAdType.INTERSTITIAL) {
+            trace("stage=revenue.policy config=${config.digest.take(12)} status=${currentAttribution.status} media_source=${DebugDiagnostics.sanitize(currentAttribution.mediaSource ?: "unavailable")} rule=${DebugDiagnostics.sanitize(config.revenueRules.matchingKey(currentAttribution) ?: "product_default")} deduction=${policy.deductionPercent} threshold=${policy.threshold}")
+        }
         val targets = setOf("firebase", "appsflyer")
         io.execute {
-            ledger.record(revenueScope(config), value, config.policy, user, targets)
-            if (debug) Log.d("WingSDK", "paid type=${value.type} usd=${value.usd} af_net=${value.usd?.let { usd -> value.usdEcpm?.let { config.policy.net(usd, it) } }}")
+            ledger.record(revenueScope(config), value, policy, user, targets)
             dispatch { drain() }
         }
     }

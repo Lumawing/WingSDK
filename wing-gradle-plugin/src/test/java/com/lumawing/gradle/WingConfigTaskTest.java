@@ -54,6 +54,25 @@ public class WingConfigTaskTest {
         String output = GradleRunner.create().withProjectDir(directory.toFile()).withPluginClasspath().withArguments("generate", "--offline", "--console=plain").buildAndFail().getOutput();
         assertTrue(output.contains("WING-8002")); assertFalse(output.contains("fake-af"));
     }
+    @Test @SuppressWarnings("unchecked")
+    public void optionalChannelRulesArePreservedWithoutRewritingDefaultsOrEnablingPush() throws Exception {
+        Path directory = prepare("com.test.demo");
+        Path fixture = directory.resolve("fixture.json");
+        Map<String, Object> envelope = (Map<String, Object>) new JsonSlurper().parseText(Files.readString(fixture));
+        Map<String, Object> config = (Map<String, Object>) envelope.get("config");
+        Map<String, Object> rules = Map.of(
+            "Facebook Ads", Map.of("af_revenue_deduction_percent", 0, "af_ecpm_threshold", 0),
+            "future-channel", Map.of("af_revenue_deduction_percent", 50, "af_ecpm_threshold", 5.5),
+            "invalid-entry", Map.of("af_ecpm_threshold", 0));
+        config.put("af_media_source_rules", rules);
+        Files.writeString(fixture, JsonOutput.toJson(envelope));
+        run(directory, false);
+        // Optional rules are validated by the runtime parser with per-entry fallback;
+        // the build plugin must preserve the server response, including unknown keys.
+        String packaged = Files.readString(directory.resolve("build/generated/assets/wing/config.json"));
+        assertEquals(Files.readString(fixture), packaged);
+        assertFalse(Files.readString(directory.resolve("build/generated/AndroidManifest.xml")).contains("WingFirebaseBootstrapProvider"));
+    }
     @SuppressWarnings("unchecked")
     private void push(Path directory, Object enabled, boolean messaging, boolean sender) throws Exception {
         Path fixture = directory.resolve("fixture.json");

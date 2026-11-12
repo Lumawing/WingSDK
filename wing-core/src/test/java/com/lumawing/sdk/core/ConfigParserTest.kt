@@ -79,6 +79,22 @@ class ConfigParserTest {
         placements.remove(1); placements.first().asJsonObject.addProperty("ad_type", "unknown"); error(WingErrorCode.CONFIG_RESPONSE_INVALID) { parse(json) }
     }
     @Test fun unknownOrdinaryFieldsAreIgnored() { val json = fixture(); json.addProperty("future", true); assertEquals("G1", parse(json).productCode) }
+    @Test fun optionalChannelRulesKeepProductIdentityAndDefaultPolicy() {
+        val before = parse()
+        val json = fixture()
+        json.add("af_media_source_rules", JsonParser.parseString("""{
+            "organic":{"af_revenue_deduction_percent":0,"af_ecpm_threshold":0},
+            "bad":{"af_revenue_deduction_percent":0}
+        }"""))
+        val after = parse(json)
+        assertTrue(before.sameIdentity(after)); assertEquals(before.identityDigest, after.identityDigest)
+        assertEquals(before.policy, after.policy)
+        assertEquals(before.firebase, after.firebase)
+        assertEquals(1, after.revenueRules.invalidEntryCount)
+        val organic = WingAttributionResult(WingAttributionStatus.ORGANIC)
+        assertSame(before.policy, before.revenueRules.select(organic, before.policy))
+        assertEquals(java.math.BigDecimal.ZERO, after.revenueRules.select(organic, after.policy).deductionPercent)
+    }
     @Test fun unknownRequiredEventIsNotSilentlySupported() {
         val json = fixture(); json.getAsJsonArray("required_events").add("new_required_event")
         error(WingErrorCode.PROTOCOL_UNSUPPORTED) { parse(json) }

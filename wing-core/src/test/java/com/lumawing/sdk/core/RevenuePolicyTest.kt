@@ -19,17 +19,14 @@ class RevenuePolicyTest {
         val accumulator = RevenueAccumulator(decimal("0.009"))
         assertNull(accumulator.add(decimal("0"))); equal("0.009", accumulator.balance)
     }
-    @Test fun confirmedExampleKeepsIndependentTargetBalances() {
-        val af = RevenueAccumulator(); val firebase = RevenueAccumulator()
+    @Test fun confirmedExampleAccumulatesEligibleNetUsdOnce() {
+        val shared = RevenueAccumulator()
         val policy = RevenuePolicy(decimal("5"), decimal("20"))
-        val afBatches = mutableListOf<BigDecimal>(); val firebaseBatches = mutableListOf<BigDecimal>()
+        val batches = mutableListOf<BigDecimal>()
         listOf("0.004", "0.006", "0.005", "0.005").map(::decimal).forEach { raw ->
-            policy.net(raw, raw.movePointRight(3))?.let { af.add(it)?.let(afBatches::add) }
-            firebase.add(raw)?.let(firebaseBatches::add)
+            policy.net(raw, raw.movePointRight(3))?.let { shared.add(it)?.let(batches::add) }
         }
-        assertEquals(1, afBatches.size); equal("0.0128", afBatches.single())
-        assertEquals(2, firebaseBatches.size); firebaseBatches.forEach { equal("0.01", it) }
-        equal("0", af.balance); equal("0", firebase.balance)
+        assertEquals(1, batches.size); equal("0.0128", batches.single()); equal("0", shared.balance)
     }
     @Test fun policyChangeDoesNotDeductExistingBalanceAgain() {
         val accumulator = RevenueAccumulator(decimal("0.0088"))

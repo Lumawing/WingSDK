@@ -258,6 +258,7 @@ class WingEngineTest {
         await { firebase.submitted.size == 2 && af.submitted.size == 2 }
         assertEquals(setOf("ad_impression", "ad_impression_001"), firebase.submitted.map { it.name }.toSet())
         assertTrue(af.submitted.all { it.amount.compareTo("0.016".toBigDecimal()) == 0 })
+        assertEquals(af.submitted, firebase.submitted)
     }
     @Test fun pendingAttributionDoesNotBlockFirebaseRevenueAndDrainsWhenReady() {
         af.autoInitialize = false
@@ -269,7 +270,70 @@ class WingEngineTest {
         af.completions.single()(null)
         await { af.submitted.size == 2 }
         assertEquals(WingInitState.READY, engine.getStatus().state)
+        assertEquals(af.submitted, firebase.submitted)
     }
+
+    @Test fun attributionChangesSelectRulesAtReceiptBeforeStorageRuns() {
+        source.config = TestFixtures.config.copy(
+            policy = RevenuePolicy("1.5".toBigDecimal(), "20".toBigDecimal()),
+            revenueRules = RevenueRules.parse(com.google.gson.JsonParser.parseString("""{
+                "kwaiforbusiness_int":{"af_revenue_deduction_percent":50,"af_ecpm_threshold":5.5},
+                "organic":{"af_revenue_deduction_percent":0,"af_ecpm_threshold":0}
+            }""")))
+        initialize()
+        engine.createAd(WingAdType.REWARDED, null).load(Robolectric.buildActivity(Activity::class.java).get(), object : WingAdListener {})
+        val started = CountDownLatch(1); val release = CountDownLatch(1)
+        storageExecutor().execute { started.countDown(); release.await(5, TimeUnit.SECONDS) }
+        assertTrue(started.await(3, TimeUnit.SECONDS))
+        try {
+            ads.paid!!(TestFixtures.paid("unknown", "0.005"))
+            af.result(WingAttributionResult(WingAttributionStatus.NON_ORGANIC, "kwaiforbusiness_int"))
+            ads.paid!!(TestFixtures.paid("channel-filtered", "0.005"))
+            ads.paid!!(TestFixtures.paid("channel", "0.006"))
+            af.result(WingAttributionResult(WingAttributionStatus.ORGANIC))
+            ads.paid!!(TestFixtures.paid("organic", "0.005"))
+            // A repeated paid callback cannot use a later attribution to change the first decision.
+            ads.paid!!(TestFixtures.paid("channel-filtered", "0.005"))
+        } finally { release.countDown() }
+        await { firebase.submitted.size == 4 && af.submitted.size == 4 }
+        assertEquals(listOf("0.004", "0.003", "0.005", "0.012"), firebase.submitted.map { it.amount.stripTrailingZeros().toPlainString() })
+        assertEquals(af.submitted, firebase.submitted)
+    }
+
+    @Test fun refreshedRulesPreservePendingEventsAndNetBalanceUntilProvidersAreReady() {
+        firebase.autoInitialize = false; af.autoInitialize = false
+        initialize()
+        engine.createAd(WingAdType.REWARDED, null).load(Robolectric.buildActivity(Activity::class.java).get(), object : WingAdListener {})
+        af.result(WingAttributionResult(WingAttributionStatus.NON_ORGANIC, "future-channel"))
+        ads.paid!!(TestFixtures.paid("old-config", "0.006"))
+        storageExecutor().submit {}.get(3, TimeUnit.SECONDS)
+        source.config = source.config.copy(digest = "refreshed", revenueRules = RevenueRules.parse(com.google.gson.JsonParser.parseString("""{
+            "future-channel":{"af_revenue_deduction_percent":50,"af_ecpm_threshold":0}
+        }""")))
+        // Bypass only the real-time refresh interval; run the normal lifecycle/config path.
+        WingEngine::class.java.getDeclaredField("lastRefresh").apply { isAccessible = true }.setLong(engine, 0)
+        engine.onActivityResumed(Robolectric.buildActivity(Activity::class.java).get())
+        await { engine.getStatus().configDigest == "refreshed" }
+        ads.paid!!(TestFixtures.paid("new-config-1", "0.006"))
+        ads.paid!!(TestFixtures.paid("new-config-2", "0.006"))
+        assertTrue(firebase.submitted.isEmpty()); assertTrue(af.submitted.isEmpty())
+        firebase.completions.single()(null); af.completions.single()(null)
+        await { firebase.submitted.size == 4 && af.submitted.size == 4 }
+        assertEquals(listOf("0.0048", "0.003", "0.003", "0.0108"), firebase.submitted.map { it.amount.stripTrailingZeros().toPlainString() })
+        assertEquals(af.submitted, firebase.submitted)
+        assertEquals(1, firebase.starts); assertEquals(1, af.starts); assertEquals(1, ads.starts)
+    }
+
+    @Test fun invalidOptionalRulesReportDiagnosticWithoutFailingInitialization() {
+        source.config = source.config.copy(revenueRules = RevenueRules.parse(com.google.gson.JsonParser.parseString("""{"bad":{}}""")))
+        org.robolectric.shadows.ShadowLog.clear()
+        assertEquals(WingInitState.READY, initialize().state)
+        assertTrue(engine.getStatus().errors.isEmpty())
+        assertTrue(org.robolectric.shadows.ShadowLog.getLogsForTag("WingSDK").any { it.msg == "WING-1013" })
+    }
+
+    private fun storageExecutor() = WingEngine::class.java.getDeclaredField("io").apply { isAccessible = true }
+        .get(engine) as java.util.concurrent.ExecutorService
 
     @Test fun repeatedShowAndSecondFullscreenCannotBypassTheMutex() {
         initialize()
@@ -392,12 +456,13 @@ class WingEngineTest {
     class FocusedActivity : Activity() { override fun hasWindowFocus() = true }
     private class FakeSource : ConfigSource {
         val requests = AtomicInteger(); var fallbacks = 0; var failure: WingFailure? = null
+        @Volatile var config = TestFixtures.config
         var cached = false; var block: CountDownLatch? = null
         override fun fetch(): ConfigSnapshot {
             requests.incrementAndGet(); block?.await(3, TimeUnit.SECONDS); failure?.let { throw it }
-            return ConfigSnapshot(TestFixtures.config, "{}", System.currentTimeMillis(), "remote")
+            return ConfigSnapshot(config, "{}", System.currentTimeMillis(), "remote")
         }
-        override fun fallback(): ConfigSnapshot? { fallbacks++; return if (cached) ConfigSnapshot(TestFixtures.config, "{}", System.currentTimeMillis(), "cache") else null }
+        override fun fallback(): ConfigSnapshot? { fallbacks++; return if (cached) ConfigSnapshot(config, "{}", System.currentTimeMillis(), "cache") else null }
         override fun save(snapshot: ConfigSnapshot) = Unit
     }
     private class FakeProvider(override val id: String) : AttributionProvider {

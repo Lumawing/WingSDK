@@ -76,15 +76,13 @@ class RevenueLedger(context: Context, private val diagnostic: (WingError) -> Uni
                 val net = if (paid.usd == null || paid.usdEcpm == null) {
                     diagnostic(WingError(WingErrorCode.USD_VALUE_UNAVAILABLE)); null
                 } else policy.net(paid.usd, paid.usdEcpm).also {
-                    if (it == null) trace("target=appsflyer/shared001 filtered ecpm=${paid.usdEcpm} threshold=${policy.threshold}")
-                }
-                for (target in targets) {
-                    val amount = if (target == "firebase") paid.amount else net ?: continue
-                    val currency = if (target == "firebase") paid.currency else "USD"
-                    val event = RevenueEvent(key, "ad_impression", amount, currency, paid.placement, paid.type.wireName, paid.network, userId, false, paid.networkPlacement)
-                    enqueue(db, scope, target, event)
+                    if (it == null) trace("target=firebase/appsflyer filtered ecpm=${paid.usdEcpm} threshold=${policy.threshold}")
                 }
                 if (net != null && targets.isNotEmpty()) {
+                    // Both platforms receive the same eligible net USD, including a valid zero.
+                    val event = RevenueEvent(key, "ad_impression", net, "USD", paid.placement, paid.type.wireName, paid.network, userId, false, paid.networkPlacement)
+                    for (target in targets) enqueue(db, scope, target, event)
+                    trace("target=firebase/appsflyer event=ad_impression raw=${paid.amount} currency=${paid.currency} usd=${paid.usd} amount=$net deduction=${policy.deductionPercent}")
                     val balanceKey = "$scope:${userId.orEmpty().length}:${userId.orEmpty()}:shared001"
                     val previous = db.rawQuery("SELECT value FROM balance WHERE id=?", arrayOf(balanceKey)).use { if (it.moveToFirst()) it.getString(0).toBigDecimal() else BigDecimal.ZERO }
                     val accumulator = RevenueAccumulator(previous)

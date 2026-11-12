@@ -15,6 +15,7 @@ data class WingConfig(
     val productCode: String, val packageName: String, val firebase: FirebaseConfig,
     val afKey: String, val topOnId: String, val topOnKey: String, val adMobId: String,
     val placements: List<WingAdPlacement>, val policy: RevenuePolicy, val digest: String,
+    val revenueRules: RevenueRules = RevenueRules.EMPTY,
 ) {
     val identityDigest: String get() = MessageDigest.getInstance("SHA-256").digest(
         listOf(productCode, packageName, firebase.appId, firebase.projectId, firebase.apiKey, afKey, topOnId, topOnKey, adMobId)
@@ -69,7 +70,8 @@ object ConfigParser {
             if (!events.containsAll(listOf("ad_impression", "ad_impression_001"))) fail(WingErrorCode.CONFIG_REQUIRED_FIELD_MISSING)
             if (events.any { it !in setOf("ad_impression", "ad_impression_001") }) fail(WingErrorCode.PROTOCOL_UNSUPPORTED)
             return WingConfig(productCode, packageName, fb, required(json, "appsflyer_dev_key"), required(topon, "app_id"),
-                required(topon, "app_key"), required(json, "admob_app_id"), placements, RevenuePolicy(threshold, deduction), digest)
+                required(topon, "app_key"), required(json, "admob_app_id"), placements, RevenuePolicy(threshold, deduction), digest,
+                RevenueRules.parse(json.get("af_media_source_rules")))
         } catch (e: WingFailure) { throw e }
         catch (_: Exception) { fail(WingErrorCode.CONFIG_RESPONSE_INVALID) }
     }
