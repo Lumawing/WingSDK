@@ -1,5 +1,21 @@
 # WingSDK 验证记录
 
+## 2026-11-26 1.3.1 正式包准备
+
+用户在获知下方候选版真机结果及未验证范围后明确要求准备正式包。正式制品继续执行完整构建门禁，采用保留运行限制的授权发布模式；不将插屏/开屏无填充改记为成功。构建报告和授权分别保存在 `build/distributions/WingSDK-1.3.1-verification.json` 与 `build/reports/delivery/public-beta-acceptance.json`，仅报告存在且与最终源码及制品一致时有效。
+
+自动升级采用 CP 一次性选择的新打包入口：`delivery/wing-build` 在独立 wingUpdate 成功后再启动构建。它不改变普通 Gradle 的固定版本行为，不在已加载的构建中替换插件；仓库上传和推荐索引更新仍由维护方分步操作。
+
+## 2026-11-26 1.3.1-rc.1 TopOn 6.6.45 候选验证
+
+- Core / Tramini 固定为 6.6.45，配套 util 为 1.1.5；插件按实际解析版本校验。其余广告平台 SDK、适配器、AF 与 Firebase 版本保持不变。Core / Tramini 的 Manifest 和 consumer ProGuard 文件与旧版一致。
+- 249 项自动化测试通过，零失败、错误或跳过。新增扫描 9 家 TopOn 适配器及 MAX 桥接实际字节码引用的回归测试，检查新 Core 的类、方法和字段是否可解析；此检查不能代替真实广告运行验收。
+- 源码 Demo 和实际 ZIP 解压后的独立 Maven 消费工程，Debug 与混淆 Release 均构建通过。Lint 无错误，保留原有警告；本轮 R8 未报告缺失类型，仍有 AF / TaurusX 的两项 companion 元数据警告。
+- 构建使用本轮真实拉取的 G1017 配置；SDK 制品通过产品配置及已知凭据泄漏扫描。详细证据位于 `build/reports/topon-6.6.45/verification.json`。
+- 随后在 Android 16 真机（2407FRK8EC）安装同一 G1017 APK：两次冷启动均从服务器拉取配置并达到 READY，AF 首次返回 ORGANIC；两次激励展示、奖励、关闭各一次。两笔收益分别为 0.000517392 / 0.000288093 USD，AF / Firebase 每笔金额和事件 ID 一致，AF 均成功应答；冷启动后账本正确续接，最终余额 0.000805485 USD，seen=2，outbox=0，未发现重复上报、崩溃、ANR 或链接错误。
+- 插屏仍无填充：Pangle 初次返回 40060（App ID 未注册），后续 Pangle bidding 返回 3002211，TopOn Adx 返回 10023；show 正确返回 WING-3003。开屏约 4 秒返回 WING-3008，子错误为 Pangle 20001（当前国家/地区不支持）和 3002211；失败后按钮恢复。未完成这两种广告的成功展示验收，不能将无填充视为成功通过。
+- 本轮自然量命中默认扣量 0%、阈值 0，真实收入未达到 001 门槛；非零扣量/渠道切换、001 实际触发、Firebase 后台到账以及公开可选收益监听未在本轮真机复验。真机证据位于 `build/reports/topon-6.6.45/device/verification.json`，已停止抓取日志。未执行完整发布工具链矩阵及正式发布门禁，未上传 Maven 或修改已发布的 1.3.0。
+
 ## 2026-10-22 1.0.0 发行记录
 
 本版按用户授权准备线上应用公测；不重复已由用户确认完成的真机功能测试。运行逻辑与已联调版本保持一致，统一正式版本号、文档、插件和 CP Demo；Demo 日志按构建类型控制。
@@ -242,7 +258,8 @@ Robolectric 使用 Android 28 沙箱和原生 SQLite。上述模拟供应商不�
 | Firebase BoM / Analytics | 34.17.0 / 23.2.0 |
 | AppsFlyer Android | 6.17.5，无 Unity wrapper / purchase connector |
 | Google Play Install Referrer | 2.2，由 AF 适配器传递引入 |
-| TopOn core / Tramini | 6.6.22.3 |
+| TopOn core / Tramini | 6.6.45（1.3.1）；已发布 1.3.0 使用 6.6.22.3 |
+| TopOn util | 1.1.5，由 Core 传递引入并校验 |
 | AdMob | 25.4.0，TopOn adapter 25.4.0.1.1，MAX adapter 25.4.0.0 |
 | AppLovin | 13.6.3，TopOn adapter 13.6.3.1.0 |
 | Kwai | 1.2.26，TopOn adapter 1.2.26.1.0 |

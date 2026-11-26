@@ -1,6 +1,6 @@
 # WingSDK 发布维护
 
-当前准备版本为 1.3.0，仍需通过下述发布验收；源码版本统一取自 `wing-version.properties`。外部接入教程只维护原飞书文档；本文件面向维护方。
+当前准备版本为 1.3.1（TopOn 6.6.45），按用户明确授权的已验证范围准备正式上传包；源码版本统一取自 `wing-version.properties`。外部接入教程只维护原飞书文档；本文件面向维护方。
 
 ## 1. 固定发布源码
 
@@ -54,6 +54,8 @@ python3 scripts/release_repository.py promote
 verify 匿名下载并核对文件摘要；promote 只有在制品完整且门禁通过后，才生成独立的 `版本-promotion/wing/releases/stable.json`。**最后上传该推荐索引**。未上传索引时固定版本仍可构建，但升级命令无法发现推荐新版。
 
 RC 不能进入正式推荐索引。撤回只调整推荐信息，不删旧制品。上传并验证完成后，才能将飞书指南中的目标版本标记为可用并通知 CP。
+
+可选自动升级构建入口位于 `delivery/wing-build`，单独交付给 CP 放在其 `gradlew` 旁，不上传到 Maven 制品目录。CP 使用 `sh wing-build :app:assembleRelease`；入口先运行 `wingUpdate`，成功后启动独立构建。它只接收任务名，显式 `--offline` 时跳过升级并离线构建；Windows/CI 可配置等价的两个顺序步骤，第一步失败时停止。推荐索引未上传前不会发现新版本，旧 CP 必须一次性采用该入口或 CI 流程；已安装 App 不会动态更新。
 
 ## 5. 发布后检查
 

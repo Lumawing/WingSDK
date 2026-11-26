@@ -129,7 +129,8 @@ abstract class WingDependenciesTask : DefaultTask() {
     @get:Input abstract val coordinates: ListProperty<String>
     @get:OutputFile abstract val reportFile: RegularFileProperty
     @TaskAction fun verify() {
-        val expected = mapOf("com.anythink.sdk:core-tpn" to "6.6.22.3", "com.appsflyer:af-android-sdk" to "6.17.5",
+        val expected = mapOf("com.anythink.sdk:core-tpn" to "6.6.45", "com.appsflyer:af-android-sdk" to "6.17.5",
+            "com.verbto.tools:util" to "1.1.5",
             "com.applovin:applovin-sdk" to "13.6.3", "com.google.android.gms:play-services-ads" to "25.4.0",
             "com.unity3d.ads:unity-ads" to "4.18.0", "com.vungle:vungle-ads" to "7.7.7", "io.github.alex-only:max_adapter_tpn" to "1.3.0",
             "com.google.firebase:firebase-analytics" to "23.2.0",
@@ -158,7 +159,7 @@ abstract class WingDependenciesTask : DefaultTask() {
             "com.applovin.mediation:vungle-adapter" to "7.7.7.0",
             "com.anythink.sdk:adapter-tpn-mintegral" to "17.1.71.1.0",
             "com.mbridge.msdk.oversea:mbridge_android_sdk" to "17.1.71",
-            "com.anythink.sdk:tramini-plugin-tpn" to "6.6.22.3")
+            "com.anythink.sdk:tramini-plugin-tpn" to "6.6.45")
         val values = coordinates.get()
         val mixed = values.filter { it.startsWith("com.lumawing:") && it.substringAfterLast(':') != WingRelease.version }
         if (mixed.isNotEmpty()) throw GradleException("WING-8006: Wing ${WingRelease.version} resolved incompatible modules: ${mixed.joinToString()}. Remove manually pinned Wing dependencies.")

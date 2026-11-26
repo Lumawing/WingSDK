@@ -1,0 +1,37 @@
+#!/bin/sh
+# Copy beside the CP project's gradlew. Each invocation uses a fresh Gradle build after updating.
+set -eu
+wing_project_dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+cd "$wing_project_dir"
+if [ ! -f ./gradlew ]; then
+    echo 'Wing: place wing-build beside the project gradlew.' >&2
+    exit 2
+fi
+if [ "${1-}" = '--help' ]; then
+    echo 'Usage: sh wing-build [--offline] [Gradle task names...]'
+    echo 'Default task: assembleRelease. Online: upgrade first; offline: keep the pinned version.'
+    exit 0
+fi
+wing_offline=false
+if [ "${1-}" = '--offline' ]; then wing_offline=true; shift; fi
+if [ "$#" -eq 0 ]; then set -- assembleRelease; fi
+for wing_task in "$@"; do
+    case "$wing_task" in
+        ''|-*|*[!a-zA-Z0-9:_-]*)
+            echo 'Wing: pass task names only; put build properties in gradle.properties or the CI environment.' >&2
+            exit 2 ;;
+    esac
+    case "${wing_task##*:}" in
+        wingUpdate|wingRollback|wingCheckUpdates|wingAutoCheckUpdates)
+            echo 'Wing: run maintenance tasks directly with gradlew, outside wing-build.' >&2
+            exit 2 ;;
+    esac
+done
+if [ "$wing_offline" = true ]; then
+    echo 'Wing: offline build; keeping the pinned SDK version.'
+    exec sh ./gradlew --offline "$@"
+fi
+# A failed verification must stop here. Do not build silently with an unverified update.
+sh ./gradlew wingUpdate
+# Plugins were loaded before wingUpdate ran; only a new invocation can use the new version.
+exec sh ./gradlew "$@"

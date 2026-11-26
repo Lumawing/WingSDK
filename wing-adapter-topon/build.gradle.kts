@@ -6,8 +6,8 @@ dependencies {
     testImplementation("org.ow2.asm:asm-tree:9.7.1")
     testImplementation("org.robolectric:robolectric:4.17")
     implementation(project(":wing-core"))
-    // TopOn 6.6.22.3 and the mediation networks selected in the generated access configuration.
-    implementation("com.anythink.sdk:core-tpn:6.6.22.3")
+    // Keep Core and Tramini on the same fixed TopOn release.
+    implementation("com.anythink.sdk:core-tpn:6.6.45")
     implementation("androidx.appcompat:appcompat:1.6.1")
     implementation("androidx.browser:browser:1.4.0")
 
@@ -55,7 +55,7 @@ dependencies {
     implementation("com.mbridge.msdk.oversea:mbridge_android_sdk:17.1.71")
     implementation("androidx.recyclerview:recyclerview:1.1.0")
 
-    implementation("com.anythink.sdk:tramini-plugin-tpn:6.6.22.3")
+    implementation("com.anythink.sdk:tramini-plugin-tpn:6.6.45")
 
 
 }
