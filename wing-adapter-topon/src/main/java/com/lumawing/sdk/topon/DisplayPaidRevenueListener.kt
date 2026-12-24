@@ -19,14 +19,13 @@ internal class DisplayPaidRevenueListener(
     private val showRequestId = if (observer != null) UUID.randomUUID().toString() else null
 
     override fun onAdRevenuePaid(info: ATAdInfo) {
-        if (observer == null) { standardRevenue(info); return }
         // Standard reporting is attempted first and remains independent of public parsing/delivery.
         try { standardRevenue(info) }
         catch (failure: Throwable) {
             diagnose(WingError(WingErrorCode.REVENUE_HANDOFF_FAILED, "topon", "revenue.standard",
                 details = DebugDiagnostics.exception(failure)))
         }
-        if (placement.type != WingAdType.REWARDED && placement.type != WingAdType.INTERSTITIAL) return
+        if (observer == null || (placement.type != WingAdType.REWARDED && placement.type != WingAdType.INTERSTITIAL)) return
         try {
             val currency = info.currency.orEmpty().trim().uppercase(Locale.US)
             val amount = money(info.publisherRevenue)

@@ -15,6 +15,15 @@ class DisplayPaidRevenueListenerTest {
         override fun onRevenuePaid(info: WingAdRevenue) { public += info }
     }, record: (PaidImpression) -> Unit = { paid += it }, chosen: WingAdPlacement = placement) =
         DisplayPaidRevenueListener(chosen, record, observer, errors::add)
+    @Test fun noSubscriberGetsTheSameFailureIsolationWithoutReadingOptionalValues() {
+        val info = TestAdInfo().apply { failLegacy = true }
+        listener(null).onAdRevenuePaid(info)
+        listener(null, record = { throw NoSuchMethodError("vendor") }).onAdRevenuePaid(TestAdInfo())
+        assertEquals(0, info.publicReads)
+        assertEquals(List(2) { WingErrorCode.REVENUE_HANDOFF_FAILED }, errors.map { it.error })
+        assertTrue(paid.isEmpty())
+        assertTrue(public.isEmpty())
+    }
     @Test fun noSubscriberNeverReadsNewVendorFieldsAndPreservesStandardInputs() {
         val info = TestAdInfo().apply { failPublic = true }
         listener(null).onAdRevenuePaid(info)

@@ -12,7 +12,7 @@ import zipfile
 import shutil
 from pathlib import Path
 import xml.etree.ElementTree as ET
-from verify_integration_matrix import run_matrix
+from verify_integration_matrix import run_matrix, verify_fcm_parity
 from verify_toolchains import run_toolchains
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -172,6 +172,10 @@ def main():
         matrix = run_matrix(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline)
         push_matrix = run_matrix(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline,
                                  cases=[('java', 'groovy', False), ('kotlin', 'kts', False)], label='push-', minified=True, push=True)
+        host_fcm, = run_matrix(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline,
+                               cases=[('java', 'groovy', False)], label='host-fcm-', minified=True, push=True, push_switch=False)
+        verify_fcm_parity(next(row for row in push_matrix if row['language'] == 'java'), host_fcm)
+        push_matrix.append(host_fcm)
         toolchains = run_toolchains(temp / 'consumer/maven-repository', ci_snapshot if args.fixture else ROOT / '.wing/config/release.json', args.offline)
         # Preserve the tested APK before the temporary independent checkout is removed.
         shutil.copy2(temp / "consumer/cp-demo/app/build/outputs/apk/debug/app-debug.apk",

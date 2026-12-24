@@ -150,7 +150,7 @@ private class TopOnAd(val placement: WingAdPlacement,
             WingAdType.REWARDED -> ATRewardVideoAutoAd.show(activity, placement.id, ATShowConfig.Builder().build(), object : ATRewardVideoAutoEventListener() {
                 override fun onRewardedVideoAdPlayStart(info: ATAdInfo) = listener.onShown()
                 override fun onRewardedVideoAdPlayEnd(info: ATAdInfo) = Unit
-                override fun onRewardedVideoAdPlayFailed(error: AdError, info: ATAdInfo) = listener.onError(TopOnErrors.show(error.code, detail(error)))
+                override fun onRewardedVideoAdPlayFailed(error: AdError, info: ATAdInfo) = listener.onError(TopOnErrors.show(error.code, detail(error), error.platformCode))
                 override fun onRewardedVideoAdClosed(info: ATAdInfo) = listener.onClosed()
                 override fun onRewardedVideoAdPlayClicked(info: ATAdInfo) = listener.onClicked()
                 override fun onReward(info: ATAdInfo) = listener.onReward()
@@ -161,7 +161,7 @@ private class TopOnAd(val placement: WingAdPlacement,
                 override fun onInterstitialAdClose(info: ATAdInfo) = listener.onClosed()
                 override fun onInterstitialAdVideoStart(info: ATAdInfo) = Unit
                 override fun onInterstitialAdVideoEnd(info: ATAdInfo) = Unit
-                override fun onInterstitialAdVideoError(error: AdError) = listener.onError(TopOnErrors.show(error.code, detail(error)))
+                override fun onInterstitialAdVideoError(error: AdError) = listener.onError(TopOnErrors.show(error.code, detail(error), error.platformCode))
             }, revenueForDisplay(listener))
             WingAdType.APP_OPEN -> {
                 showListener = listener

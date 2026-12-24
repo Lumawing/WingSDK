@@ -10,6 +10,7 @@ import java.util.concurrent.atomic.AtomicLong
 /** Only diagnostic text passes here; never use sanitized values in vendor requests. */
 object DebugDiagnostics {
     private val secrets = CopyOnWriteArraySet<String>()
+    @Volatile private var recentUsers = emptyList<String>()
     private val sequence = AtomicLong()
     private val credentials = Regex("""(?i)(["']?(?:dev[_-]?key|app[_-]?key|api[_-]?key|sdk[_-]?key|secret|access[_-]?token|refresh[_-]?token|token|authorization|password|user[_-]?id|customer[_-]?user[_-]?id|advertising[_-]?id|gaid|idfa|android[_-]?id|af[_-]?uid)["']?\s*[:=]\s*)("[^"\r\n]*"|'[^'\r\n]*'|\[[^\]\r\n]*\]|[^\s,;}&]+)""")
     private val urls = Regex("""(?i)https?://[^\s<>"'\]]+""")
@@ -18,6 +19,11 @@ object DebugDiagnostics {
     private val sourceIds = Regex("""(?i)(ad_source_id\[)([^\]]+)(\])""")
 
     fun protect(vararg values: String?) { values.filterNotNull().filter { it.length >= 6 && it.isNotBlank() }.forEach(secrets::add) }
+    // Keep recent IDs for delayed vendor diagnostics without collecting every account in a long-lived process.
+    internal fun protectUser(id: String?) {
+        if (id == null || id.length < 6 || id.isBlank()) return
+        recentUsers = (listOf(id) + recentUsers.filterNot { it == id }).take(16)
+    }
     fun suffix(value: String): String = if (value.length > 6) "***${value.takeLast(6)}" else "[short id]"
     fun reference(value: String): String = MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
         .take(6).joinToString("") { "%02x".format(it.toInt() and 255) }
@@ -32,7 +38,7 @@ object DebugDiagnostics {
     fun sanitize(value: String?): String {
         var text = value.orEmpty()
         // Replace known credentials first, including unlabelled vendor echoes.
-        secrets.sortedByDescending { it.length }.forEach { text = text.replace(it, "[redacted]") }
+        (secrets + recentUsers).sortedByDescending { it.length }.forEach { text = text.replace(it, "[redacted]") }
         text = Regex("(?i)\\bBearer\\s+[A-Za-z0-9._~+/-]+=*").replace(text, "Bearer [redacted]")
         text = credentials.replace(text) { "${it.groupValues[1]}[redacted]" }
         text = urls.replace(text, "[url omitted]")

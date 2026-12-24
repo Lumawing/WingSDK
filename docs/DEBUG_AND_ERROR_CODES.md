@@ -69,7 +69,7 @@ adb shell setprop debug.firebase.analytics.app .none.
 
 ## 错误码表
 
-Android 错误映射依据锁定的 TopOn 6.6.45 ErrorCode 常量，不能套用帮助中心含 iOS 内容的通用表。已区分无填充、超时、缺适配器、无效配置与频控；未知错误保留 WING-3010，不猜测可重试性。WING-2002、2005、2006、4002、7001、7002 是预留结果，本版没有对应主动触发分支。WING-8004 用于构建工具链检查。
+从 1.3.2-rc.3 起，映射依据 TopOn 6.6.72.1 的 Android ErrorCode 常量，兼容旧版错误码。详见 [TopOn 错误码对照表](https://help.toponad.net/docs/Error-code-description-ua8l)。未知加载错误返回 WING-3010，不自动判定可重试。WING-2002、2005、2006、4002、7001、7002 是预留结果，本版没有对应主动触发分支。WING-8004 用于构建工具链检查。
 
 编号范围按 Wing 领域分组，三方升级不能改变 Wing 编号。表内重试描述是 CP 的处理建议，不代表 SDK 一定自动重试。无填充、模块尚未就绪、取消和未实现等可恢复结果不应导致宿主崩溃。
 
@@ -108,7 +108,7 @@ Android 错误映射依据锁定的 TopOn 6.6.45 ErrorCode 常量，不能套用
 | WING-3008 | AD_NO_FILL | 广告请求没有填充 | AutoAd 继续自动加载，CP 继续业务 |
 | WING-3009 | AD_LOAD_TIMEOUT | 广告加载超时 | 结束本次等待，有限重试 |
 | WING-3010 | AD_LOAD_FAILED | 广告加载失败 | 维护方通过 Debug 查看平台原因 |
-| WING-3011 | AD_SHOW_FAILED | 广告展示失败 | 完成本次失败回调，继续业务 |
+| WING-3011 | AD_SHOW_FAILED | 广告展示失败或展示回调丢失 | 完成本次失败回调，继续业务。调试日志中的 `display_timeout` 表示宿主已恢复焦点且展示超时 |
 | WING-3012 | ACTIVITY_INVALID | 无有效 Activity | 在有效前台页面调用 |
 | WING-3013 | AD_REQUEST_CANCELED | 页面销毁或请求取消 | 清理本次状态，不自动发奖 |
 | WING-3014 | AD_TYPE_UNSUPPORTED | 本版未开放该广告格式 | 横幅、原生仅保留框架 |
@@ -120,7 +120,7 @@ Android 错误映射依据锁定的 TopOn 6.6.45 ErrorCode 常量，不能套用
 | WING-4002 | ATTRIBUTION_TIMEOUT | 归因等待超时 | 继续业务，监听迟到结果 |
 | WING-4003 | ATTRIBUTION_DATA_INVALID | 归因内容不能识别 | 不按自然量处理，维护方核对 |
 | WING-5001 | REVENUE_DATA_INVALID | 收益数据无效 | 忽略该条并诊断，不自行填造金额 |
-| WING-5002 | USD_VALUE_UNAVAILABLE | 无有效美元值 | 不猜汇率，跳过美元路径 |
+| WING-5002 | USD_VALUE_UNAVAILABLE | 缺少美元收益或美元 eCPM | 跳过本次标准事件。同一展示后续收到完整金额时可正常处理一次 |
 | WING-5003 | REVENUE_QUEUE_LIMIT | 收益暂存超限或过期 | 按限额策略处理并记录诊断 |
 | WING-5004 | REVENUE_HANDOFF_FAILED | 明确未提交或移交结果不确定 | Debug 区分 preflight/uncertain/recover；仅 preflight 有界重试 |
 | WING-5005 | REVENUE_STORAGE_FAILED | 账本或暂存写入失败 | 诊断存储状态，不重复扣量 |
@@ -135,7 +135,7 @@ Android 错误映射依据锁定的 TopOn 6.6.45 ErrorCode 常量，不能套用
 | WING-8002 | BUILD_IDENTITY_MISMATCH | 构建包名或平台与配置不符 | 修正构建与后台产品信息 |
 | WING-8003 | BUILD_DEPENDENCY_CONFLICT | 依赖偏离验证组合或冲突 | 由 Wing 维护方处理 |
 | WING-8004 | BUILD_TOOLCHAIN_UNSUPPORTED | 工具链不在支持范围 | 使用公布的兼容组合 |
-| WING-8005 | BUILD_CONFIG_INVALID | 构建配置内容不合法 | 修正后台并重新解析快照 |
+| WING-8005 | BUILD_CONFIG_INVALID | 构建配置内容不合法 | 修正后台并重新解析快照。若提示 `admob_app_id`，检查是否将带斜杠的广告单元 ID 填进了应用 ID 字段 |
 
 构建插件自己的普通错误正文同样采用 Wing 码；Gradle、编译器、系统和第三方工具独立输出不属于运行库 Logger 的控制范围。
 
@@ -167,7 +167,7 @@ WING-3003 diagnostic=41 part=1/1 module=ads stage=validate type=interstitial ope
 
 TopOn 错误包括 `vendor_code`、`vendor_message`、`platform_code`、`platform_message` 和 `vendor_full_error`。后者来自 `AdError.getFullErrorInfo()`：当平台提供广告源明细时，可查看每个 `network_name`、`network_firm_id`、`platformCode`、`platformMSG`。广告源 ID 脱敏为稳定摘要；未提供的子码显示 `not_provided`，不猜测。
 
-`type=rewarded` 是激励，`interstitial` 是插屏，`app_open` 是开屏。顶层 4001 表示该次请求未填充；要按下面各广告源的具体原因排查。没有明细时再查看厂商原生 Tag，Wing 无法生成第三方没有返回的内部错误。
+`type=rewarded` 是激励，`interstitial` 是插屏，`app_open` 是开屏。加载时顶层 `1002204`（旧版 `4001`）表示该次请求未填充，对应 WING-3008。可按各广告源的明细排查。展示时顶层 `4001000` 且子码为 `4001002` 表示没有可展示的缓存，对应 WING-3003。没有明细时可查看厂商原生 Tag。
 
 ### AF 归因与事件
 

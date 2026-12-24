@@ -57,16 +57,29 @@ AdMob App ID 按官方要求写入 Manifest。Firebase 资源、默认实例和�
 
 运行时远程错误、缓存回退、模块异常均进入状态报告，可通过状态监听或查询获取。initialize 不要求成功回调，配置模块独立就绪，未回调的平台不被统一时间期限判为失败。错误不结束进程；产品身份校验失败不能用旧配置掩盖。
 
+## 可选 Firebase Messaging
+
+同一产品共用一套 Firebase 项目配置和一个默认 FirebaseApp。Wing 提供 Analytics 和可选的 FCM 初始化，应用负责消息处理、通知权限、Token、Topic 及点击行为。后台的内部推送发送权限由服务端控制。
+
+| `firebase.push_enabled` | 当前变体已解析 FCM | 构建结果 |
+| --- | --- | --- |
+| false 或缺失 | 否 | 仅 Analytics，不生成 FCM 启动组件或启动配置 |
+| false 或缺失 | 是 | 外部应用自接 FCM，保留后台原值 |
+| true | 是 | 沿用内部产品的 FCM 初始化 |
+| true | 否 | WING-8003，提示补齐依赖 |
+
+两种 FCM 模式均由应用声明 `implementation 'com.google.firebase:firebase-messaging'`，由 Wing 管理版本。启动 Provider 在应用默认进程中读取包内身份，无需等待网络或 Activity。运行时配置和缓存不能改变已安装包的 FCM 能力。宿主不重复添加 Google Services 插件、配置文件或默认 Firebase 初始化。
+
 ## 完整广告源组合
 
 | 链路 | 平台 |
 | --- | --- |
-| TopOn 直连及自有源 | AdMob、AppLovin、Kwai、Mintegral、Pangle、SDM、TaurusX、Unity Ads、Liftoff/Vungle |
-| TopOn 到 MAX | AppLovin、AdMob、Mintegral、Pangle、Unity Ads、Liftoff/Vungle |
+| TopOn 直连及自有源 | AdMob、AppLovin、BIGO Ads、Kwai、Mintegral、Pangle、SDM、TaurusX、Unity Ads、Liftoff/Vungle |
+| TopOn 到 MAX | AppLovin、AdMob、BIGO Ads、Mintegral、Pangle、Unity Ads、Liftoff/Vungle |
 
 MAX 桥接也由我们交付和维护，CP 不直接调用 MAX。源是否请求及填充由 TopOn 和 MAX 后台配置决定；集成依赖不表示每个源都对所有格式实际生效。
 
-三方版本沿用短剧当前源码，图片中的差异不混用；构建自动输出完整依赖矩阵，插件检查版本偏离。实际版本见[验证记录](VALIDATION.md)。桥接作者列出了五种格式的映射，Wing 仍需验证实际固定版本和后台链路。[桥接说明](https://github.com/Alex-only/AlexMaxDemo_Android)
+从 1.3.2-rc.1 起，两条链路共用同一份 BIGO Ads SDK。按需在各自后台配置 BIGO 广告源，CP 无需额外引入依赖或初始化 BIGO。构建输出完整依赖清单，插件检查版本偏离。实际版本见[验证记录](VALIDATION.md)。[MAX 桥接说明](https://github.com/Alex-only/AlexMaxDemo_Android)
 
 ## 制品和文档
 

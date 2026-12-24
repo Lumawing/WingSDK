@@ -410,7 +410,93 @@ class AdCoordinatorTest {
         coordinator.shutdown(); shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, revenues)
     }
-    class FocusedActivity : Activity() { override fun hasWindowFocus() = true }
+    @Test fun splashOwnerDestructionDoesNotLeaveOtherFormatsLocked() {
+        val ad = filled(WingAdType.APP_OPEN)
+        val events = Events()
+        ad.show(activity, events)
+        val original = vendor.ads.single().showListener!!
+        original.onShown()
+        coordinator.activityDestroyed(activity)
+        assertEquals(listOf(WingErrorCode.AD_REQUEST_CANCELED), events.errors)
+        assertEquals(1, vendor.ads.single().closes)
+        assertFalse(coordinator.showing)
+        activity = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
+        filled().show(activity, Events())
+        original.onClosed()
+        assertTrue(coordinator.showing)
+        assertEquals(0, events.closed)
+    }
+    @Test fun lateSplashFailureReleasesDisplayExactlyOnce() {
+        val events = Events()
+        filled(WingAdType.APP_OPEN).show(activity, events)
+        val ad = vendor.ads.single()
+        ad.loadListener!!.onError(WingError(WingErrorCode.AD_LOAD_FAILED))
+        ad.showListener!!.onClosed()
+        assertEquals(listOf(WingErrorCode.AD_LOAD_FAILED), events.errors)
+        assertEquals(0, events.closed)
+        assertEquals(1, ad.closes)
+        assertFalse(coordinator.showing)
+    }
+    @Test fun displayWithoutAnyCallbackRecoversAndIgnoresLateSignals() {
+        val events = Events()
+        filled().show(activity, events)
+        val first = vendor.ads.single().showListener!!
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(31))
+        assertFalse(coordinator.showing)
+        assertEquals(listOf(WingErrorCode.AD_SHOW_FAILED), events.errors)
+        first.onReward(); first.onClosed()
+        assertEquals(0, events.rewards + events.closed)
+    }
+    @Test fun longFullscreenWithNoHostFocusKeepsLockAndCanStillReward() {
+        val events = Events()
+        filled().show(activity, events)
+        val old = vendor.ads.single().showListener!!
+        old.onShown()
+        (activity as FocusedActivity).focused = false
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(8))
+        assertTrue(coordinator.showing)
+        old.onReward(); old.onClosed()
+        assertEquals(1, events.rewards)
+        assertEquals(1, events.closed)
+        assertTrue(events.errors.isEmpty())
+    }
+    @Test fun hostResumeAfterMissingCloseAllowsAvailabilityChecksAgain() {
+        val ad = filled(WingAdType.INTERSTITIAL)
+        val events = Events()
+        ad.show(activity, events)
+        val host = activity as FocusedActivity
+        host.focused = false
+        vendor.ads.single().showListener!!.onShown()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(6))
+        coordinator.activityResumed(host)
+        host.focused = true
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        vendor.ads.single().fill()
+        assertTrue(ad.getAvailability().ready)
+        assertEquals(listOf(WingErrorCode.AD_SHOW_FAILED), events.errors)
+    }
+    @Test fun lostCloseRecoversOnlyWhenHostIsBackAndKeepsNewSessionIsolated() {
+        val events = Events()
+        filled().show(activity, events)
+        val old = vendor.ads.single().showListener!!
+        old.onShown()
+        (activity as FocusedActivity).focused = false
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMinutes(6))
+        assertTrue(coordinator.showing)
+        (activity as FocusedActivity).focused = true
+        vendor.ads.single().fill()
+        val next = Events()
+        handle().show(activity, next)
+        assertEquals(2, vendor.ads.single().shows)
+        assertEquals(listOf(WingErrorCode.AD_SHOW_FAILED), events.errors)
+        old.onClosed(); old.onReward()
+        assertTrue(coordinator.showing)
+        assertEquals(0, next.rewards)
+    }
+    class FocusedActivity : Activity() {
+        var focused = true
+        override fun hasWindowFocus() = focused
+    }
     private class Events : WingAdListener {
         var loaded = 0; var rewards = 0; var closed = 0
         val errors = mutableListOf<WingErrorCode>()

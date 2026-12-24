@@ -7,7 +7,7 @@ import org.objectweb.asm.Type
 import org.objectweb.asm.tree.*
 import java.net.JarURLConnection
 
-/** A Core upgrade must keep the APIs called by our pinned network adapters and MAX bridge. */
+/** Check the actual adapter bytecode against the SDK versions Gradle resolved. */
 class TopOnAdapterLinkageTest {
     private val classes = mutableMapOf<String, ClassNode?>()
     private fun read(name: String): ClassNode? = classes.getOrPut(name) {
@@ -15,8 +15,6 @@ class TopOnAdapterLinkageTest {
             ClassNode().also { ClassReader(input).accept(it, 0) }
         }
     }
-
-    private fun vendor(name: String) = name.startsWith("com/secmtp/sdk/") || name.startsWith("com/tramini/plugin/")
 
     private fun hasMember(owner: String, name: String, descriptor: String, method: Boolean,
                           visited: MutableSet<String> = mutableSetOf()): Boolean {
@@ -30,10 +28,40 @@ class TopOnAdapterLinkageTest {
 
     @Test fun pinnedAdaptersResolveTheirTopOnClassesMethodsAndFields() {
         val anchors = listOf(
-            "admob/AdmobInterstitialAdapter", "applovin/ApplovinInterstitialAdapter", "kwai/KwaiInterstitialAdapter",
+            "admob/AdmobInterstitialAdapter", "applovin/ApplovinInterstitialAdapter", "bigo/BigoInterstitialAdapter",
+            "kwai/KwaiInterstitialAdapter",
             "mbg/MbgInterstitialAdapter", "pgl/PglInterstitialAdapter", "adx/AdxInterstitialAdapter",
             "taurusx/TaurusxInterstitialAdapter", "unityads/UnityAdsInterstitialAdapter", "vungle/VungleInterstitialAdapter"
         ).map { "com/secmtp/sdk/mediation/adapters/$it" } + "com/alex/AlexMaxInterstitialAdapter"
+        assertLinked(anchors) { it.startsWith("com/secmtp/sdk/") || it.startsWith("com/tramini/plugin/") }
+    }
+
+    @Test fun bothBigoAdaptersResolveTheSharedSdk() {
+        val topOn = "com/secmtp/sdk/mediation/adapters/bigo/BigoInterstitialAdapter"
+        val max = "com/applovin/mediation/adapters/BigoAdsMediationAdapter"
+        for (adapter in listOf(topOn, max)) {
+            assertLinked(listOf(adapter)) { it.startsWith("sg/bigo/ads/") }
+        }
+    }
+
+    @Test fun bridgeAndAllMaxAdaptersResolveTheirMaxApi() {
+        val adapters = listOf("Google", "BigoAds", "Mintegral", "ByteDance", "UnityAds", "Vungle")
+            .map { "com/applovin/mediation/adapters/${it}MediationAdapter" }
+        for (adapter in adapters + "com/alex/AlexMaxInterstitialAdapter") {
+            assertLinked(listOf(adapter)) { it.startsWith("com/applovin/") }
+        }
+    }
+
+    @Test fun googleAdsAndUnityResolvePinnedTransitiveApis() {
+        assertLinked(listOf("com/google/android/gms/ads/MobileAds")) {
+            it.startsWith("com/google/android/play/core/hsdp/")
+        }
+        assertLinked(listOf("com/unity3d/ads/UnityAds")) {
+            it.startsWith("com/unity3d/coherence/")
+        }
+    }
+
+    private fun assertLinked(anchors: List<String>, vendor: (String) -> Boolean) {
         val missing = sortedSetOf<String>()
         var references = 0
         fun checkClass(name: String) {
@@ -82,6 +110,6 @@ class TopOnAdapterLinkageTest {
             }
         }
         assertTrue("Adapter scan did not exercise vendor API references", references > anchors.size)
-        assertTrue("Pinned adapters require missing TopOn APIs:\n${missing.joinToString("\n")}", missing.isEmpty())
+        assertTrue("Missing APIs for $anchors:\n${missing.joinToString("\n")}", missing.isEmpty())
     }
 }

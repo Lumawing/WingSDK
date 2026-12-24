@@ -52,10 +52,13 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     private val errors = mutableListOf<WingError>()
     private val lastErrorLogs = ConcurrentHashMap<String, Long>()
     private val adCoordinator = AdCoordinator(adsProvider, { snapshot?.config },
-        { report.modules["topon"] == WingModuleState.READY }, ::paid, ::diagnose, ::trace)
+        { report.modules["topon"] == WingModuleState.READY }, ::paid, ::diagnose, ::trace, ::resumePreload)
     private var activeActivity: java.lang.ref.WeakReference<Activity>? = null
     private val resumedActivities = mutableListOf<java.lang.ref.WeakReference<Activity>>()
     private var fetchingConfig = false
+    private var applyingConfig = false
+    private val identityFailures = setOf(WingErrorCode.PRODUCT_ID_MISMATCH, WingErrorCode.PACKAGE_MISMATCH,
+        WingErrorCode.PLATFORM_MISMATCH, WingErrorCode.CONFIG_IDENTITY_REBUILD_REQUIRED, WingErrorCode.INVALID_PRODUCT_CODE)
     private var generation = 0
     private val moduleAttempts = mutableMapOf<String, Int>()
     private var foreground = false
@@ -64,6 +67,8 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     private var retryAttempt = 0
     private var retryNotBefore = 0L
     private var recovery: Runnable? = null
+    private val recoveryDelays = longArrayOf(1_000, 4_000, 15_000, 60_000)
+    private val recoveryNetwork = RecoveryNetworkMonitor(app, main) { scheduleRecovery(expedite = true) }
     private val revenueRetry = Runnable { drain() }
     private val refresh: Runnable = Runnable { if (foreground) { refreshConfig(); main.postDelayed(refreshRunnable(), 300_000) } }
     private fun refreshRunnable() = refresh
@@ -121,14 +126,25 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     }
     fun setUserId(value: String?) = dispatch {
         userId = value?.takeIf { it.isNotBlank() }
-        DebugDiagnostics.protect(userId)
+        DebugDiagnostics.protectUser(userId)
         listOf(firebase, af).forEach { safe { it.setUserId(userId) } }
     }
-    fun initialize(listener: WingInitListener? = null) = dispatch {
-        if (!fetchingConfig && snapshot != null && report.state != WingInitState.FAILED) { listener?.let { safe { it.onComplete(report) } }; return@dispatch }
+    fun initialize(listener: WingInitListener? = null): Unit = dispatch {
+        if (stopped) return@dispatch
+        // Finish notifying this attempt before a status listener starts a new one.
+        if (applyingConfig && report.state == WingInitState.FAILED) {
+            main.post { initialize(listener) }
+            return@dispatch
+        }
+        if (!fetchingConfig && ((snapshot != null && report.state != WingInitState.FAILED) ||
+                SystemClock.elapsedRealtime() < retryNotBefore)) {
+            listener?.let { safe { it.onComplete(report) } }
+            return@dispatch
+        }
         listener?.let { pending.add(it) }
         if (fetchingConfig) return@dispatch
-        fetchingConfig = true; generation++; errors.clear(); lastRefresh = System.currentTimeMillis()
+        cancelRetry()
+        fetchingConfig = true; generation++; errors.clear(); lastRefresh = SystemClock.elapsedRealtime()
         trace("stage=initialize state=starting")
         publish(WingInitState.INITIALIZING)
         val token = generation
@@ -142,29 +158,47 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     private fun requestConfig(complete: (ConfigSnapshot?, WingError?) -> Unit) {
         val startedAt = SystemClock.elapsedRealtime()
         val finished = AtomicBoolean(false)
+        fun deliver(value: ConfigSnapshot?, problem: WingError?) {
+            if (stopped) return
+            applyingConfig = true
+            try { complete(value, problem) } finally { applyingConfig = false }
+        }
+        // The first response or deadline wins. Cache I/O and parsing must never block the UI.
+        fun finish(value: ConfigSnapshot?, problem: WingError?) {
+            val repo = repository
+            if (value != null || repo == null || problem?.error in identityFailures) {
+                deliver(value, problem)
+                return
+            }
+            network.execute {
+                val cached = try { repo.fallback() } catch (_: Exception) { null }
+                dispatch { deliver(cached, problem) }
+            }
+        }
         val timeout = Runnable {
-            if (finished.compareAndSet(false, true)) complete(repository?.fallback(), WingError(WingErrorCode.CONFIG_TIMEOUT, stage = "fetch", retryable = true))
+            if (!stopped && finished.compareAndSet(false, true)) finish(null, WingError(WingErrorCode.CONFIG_TIMEOUT, stage = "fetch", retryable = true))
         }
         main.postDelayed(timeout, 5_000)
         network.execute {
             var value: ConfigSnapshot? = null
             var error: WingError? = null
+            var limitedUntil = 0L
             try {
                 val repo = repository ?: configSourceFactory(app).also { repository = it }
                 value = repo.fetch()
             } catch (failure: RetryAfterFailure) {
-                retryNotBefore = System.currentTimeMillis() + failure.seconds * 1000
+                limitedUntil = SystemClock.elapsedRealtime() + failure.seconds * 1000
                 error = WingError(WingErrorCode.CONFIG_RATE_LIMITED, stage = "fetch", retryable = true)
             } catch (failure: WingFailure) { error = failure.wingError }
             catch (_: Exception) { error = WingError(WingErrorCode.CONFIG_UNAVAILABLE, stage = "bootstrap") }
-                val candidate = value; val problem = error
+            val candidate = value; val problem = error
             dispatch {
                 if (stopped || !finished.compareAndSet(false, true)) return@dispatch
                 main.removeCallbacks(timeout)
-                val identityFailure = problem?.error in setOf(WingErrorCode.PRODUCT_ID_MISMATCH, WingErrorCode.PACKAGE_MISMATCH, WingErrorCode.PLATFORM_MISMATCH, WingErrorCode.CONFIG_IDENTITY_REBUILD_REQUIRED)
+                retryNotBefore = limitedUntil
                 if (candidate != null) io.execute { runCatching { repository?.save(candidate) } }
                 trace("stage=config elapsed_ms=${SystemClock.elapsedRealtime() - startedAt} source=${candidate?.source} digest=${candidate?.config?.digest?.take(12)} code=${problem?.code}")
-                complete(candidate ?: if (identityFailure) null else repository?.fallback(), problem)
+                finish(candidate, problem)
             }
         }
     }
@@ -218,17 +252,16 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     }
     private fun updateCapabilities() {
         val state = StatePolicy.initialization(modules.values, snapshot?.source == "remote", errors.isNotEmpty())
-        if (state == WingInitState.READY) {
-            retryAttempt = 0
-            recovery?.let(main::removeCallbacks); recovery = null
-        }
+        if (state == WingInitState.READY) retryAttempt = 0
+        if (!needsRecovery()) stopRecovery()
         publish(state)
         // Each ready module can work even while another module is still initializing.
         drain(); preload()
-        if (modules.values.any { it == WingModuleState.FAILED } || errors.isNotEmpty()) scheduleRecovery()
+        scheduleRecovery()
     }
     private fun publish(state: WingInitState) {
-        val next = WingInitReport(state, modules.toMap(), snapshot?.source, snapshot?.config?.digest, errors.toList())
+        val next = WingInitReport(state, java.util.Collections.unmodifiableMap(LinkedHashMap(modules)),
+            snapshot?.source, snapshot?.config?.digest, java.util.Collections.unmodifiableList(ArrayList(errors)))
         if (next == report) return
         trace("stage=status state=$state modules=$modules")
         report = next
@@ -283,9 +316,21 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
         if (!foreground) return
         activeActivity?.get()?.let(adCoordinator::preload)
     }
+    private fun resumePreload() {
+        main.post {
+            val host = activeActivity?.get()
+            if (!stopped && host != null && resumedActivities.any { it.get() === host }) preload()
+        }
+    }
     private fun refreshConfig() {
-        if (System.currentTimeMillis() - lastRefresh < 60_000 || System.currentTimeMillis() < retryNotBefore || fetchingConfig) return
-        lastRefresh = System.currentTimeMillis(); fetchingConfig = true
+        if (lastRefresh != 0L && SystemClock.elapsedRealtime() - lastRefresh < 60_000) return
+        startRefresh()
+    }
+    private fun startRefresh() {
+        val now = SystemClock.elapsedRealtime()
+        if (stopped || fetchingConfig || now < retryNotBefore) return
+        cancelRetry()
+        lastRefresh = now; fetchingConfig = true
         val token = ++generation
         requestConfig { value, error ->
             if (token != generation) return@requestConfig
@@ -293,7 +338,14 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
             if (error != null) {
                 if (errors.none { it.code == error.code }) errors.add(error)
                 diagnose(error)
-                if (snapshot != null) publish(StatePolicy.initialization(modules.values, snapshot?.source == "remote", true))
+                if (value != null && !recoveryBlocked() && (snapshot == null || WingModuleState.FAILED in modules.values)) {
+                    // Retry failed modules only. Never replace a live configuration with older cache.
+                    if (snapshot == null) snapshot = value
+                    startModules()
+                    complete()
+                    return@requestConfig
+                }
+                publish(StatePolicy.initialization(modules.values, snapshot?.source == "remote", true))
                 complete(); scheduleRecovery(); return@requestConfig
             }
             if (value == null || value.source != "remote") { complete(); return@requestConfig }
@@ -303,27 +355,59 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
             complete()
         }
     }
-    private fun scheduleRecovery() {
-        if (!foreground || retryAttempt >= 4 || recovery != null) return
-        val delay = longArrayOf(1_000, 4_000, 15_000, 60_000)[retryAttempt++] + (Math.random() * 250).toLong()
-        val task = Runnable { recovery = null; if (foreground) { lastRefresh = 0; refreshConfig() } }
+    private fun needsRecovery() = errors.isNotEmpty() || WingModuleState.FAILED in modules.values
+    private fun recoveryBlocked() = errors.any { it.error in identityFailures || it.error == WingErrorCode.PROTOCOL_UNSUPPORTED }
+    private fun cancelRetry() {
+        recovery?.let(main::removeCallbacks)
+        recovery = null
+    }
+    private fun stopRecovery() {
+        cancelRetry()
+        recoveryNetwork.stop()
+    }
+    private fun scheduleRecovery(expedite: Boolean = false) {
+        if (recoveryBlocked()) { stopRecovery(); return }
+        if (stopped || !foreground || fetchingConfig || !needsRecovery()) return
+        recoveryNetwork.start()
+        if (!expedite && recovery != null) return
+        val now = SystemClock.elapsedRealtime()
+        val backoff = recoveryDelays.getOrNull(retryAttempt)
+        // Foreground/network signals can bring a retry forward. Once the burst is
+        // exhausted only a new signal or the regular refresh can trigger a request.
+        val due = when {
+            expedite -> lastRefresh + if (backoff == null) 60_000 else 1_000
+            backoff != null -> now + backoff + (Math.random() * 250).toLong()
+            else -> return
+        }
+        cancelRetry()
+        val delay = maxOf(now, due, retryNotBefore) - now
+        val task = Runnable {
+            recovery = null
+            if (stopped || !foreground || fetchingConfig || !needsRecovery()) return@Runnable
+            if (retryAttempt < recoveryDelays.size) retryAttempt++
+            startRefresh()
+        }
         recovery = task
+        trace("stage=config.recovery attempt=$retryAttempt delay_ms=$delay")
         main.postDelayed(task, delay)
     }
     override fun onActivityResumed(activity: Activity) {
         resumedActivities.removeAll { it.get() == null || it.get() === activity }
         resumedActivities.add(java.lang.ref.WeakReference(activity))
         if (!stopped) safe { af.onForeground(activity) }
+        val enteringForeground = !foreground
         resumed++; foreground = true
+        if (enteringForeground) scheduleRecovery(expedite = true)
         // Mediation SDK activities share this process. Never adopt their ad screens as
         // the host for a new preload while another fullscreen ad is being consumed.
         if (!adCoordinator.showing) activeActivity = java.lang.ref.WeakReference(activity)
+        else adCoordinator.activityResumed(activity)
         main.removeCallbacks(refresh); main.post(refresh); preload()
     }
     override fun onActivityPaused(activity: Activity) {
         resumedActivities.removeAll { it.get() == null || it.get() === activity }
         resumed = (resumed - 1).coerceAtLeast(0)
-        main.postDelayed({ if (resumed == 0) { foreground = false; main.removeCallbacks(refresh) } }, 500)
+        main.postDelayed({ if (resumed == 0) { foreground = false; main.removeCallbacks(refresh); stopRecovery() } }, 500)
     }
     override fun onActivityDestroyed(activity: Activity) {
         resumedActivities.removeAll { it.get() == null || it.get() === activity }
@@ -337,6 +421,7 @@ class WingEngine(private val app: Application, private val firebase: AnalyticsPr
     internal fun shutdown() {
         if (stopped) return
         stopped = true; generation++
+        stopRecovery()
         resumedActivities.clear()
         moduleAttempts.keys.toList().forEach { moduleAttempts[it] = moduleAttempts.getValue(it) + 1 }
         app.unregisterActivityLifecycleCallbacks(this)

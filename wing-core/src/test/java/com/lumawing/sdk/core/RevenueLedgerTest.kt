@@ -29,6 +29,33 @@ class RevenueLedgerTest {
     private fun drain(target: String, scope: String = "product-install-account") = mutableListOf<RevenueEvent>().also { ledger.drain(target, scope, it::add) }
     private fun amounts(values: List<RevenueEvent>) = values.map { it.amount.stripTrailingZeros().toPlainString() }
 
+    @Test fun missingUsdCanBeCorrectedExactlyOnceButFilteredRevenueStaysFiltered() {
+        val scope = "product-install-account"
+        val targets = setOf("firebase", "appsflyer")
+        val paid = TestFixtures.paid("corrected", "0.02").copy(currency = "EUR")
+        ledger.record(scope, paid.copy(usd = null, usdEcpm = null), TestFixtures.config.policy, null, targets)
+        assertEquals(WingErrorCode.USD_VALUE_UNAVAILABLE, errors.single().error)
+        repeat(2) { ledger.record(scope, paid, TestFixtures.config.policy, null, targets) }
+        record("filtered", "0.001")
+        record("filtered", "0.02")
+        val firebase = drain("firebase")
+        assertEquals(listOf("0.016", "0.016"), amounts(firebase))
+        assertEquals(listOf("ad_impression", "ad_impression_001"), firebase.map { it.name })
+        assertEquals(firebase, drain("appsflyer"))
+    }
+    @Test fun linkageFailureDuringHandoffIsNotReplayedOrAllowedToBlockOtherEvents() {
+        record("bad", "0.006")
+        record("next", "0.006")
+        val sent = mutableListOf<RevenueEvent>()
+        ledger.drain("firebase", "product-install-account") {
+            if (it.eventId.endsWith(":bad")) throw NoSuchMethodError("vendor")
+            sent += it
+        }
+        assertEquals(1, sent.size)
+        assertEquals(WingErrorCode.REVENUE_HANDOFF_FAILED, errors.single().error)
+        assertTrue(drain("firebase").isEmpty())
+        assertEquals(2, drain("appsflyer").size)
+    }
     @Test fun actualTransactionsFilterDeductAccumulateAndDeduplicate() {
         listOf("0.004", "0.006", "0.005", "0.005").forEachIndexed { index, value -> record("imp-$index", value) }
         // Repeat the same provider callback before and after handoff.

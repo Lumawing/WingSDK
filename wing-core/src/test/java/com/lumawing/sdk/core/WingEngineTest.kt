@@ -1,6 +1,8 @@
 package com.lumawing.sdk.core
 
+import android.Manifest
 import android.app.*
+import android.net.ConnectivityManager
 import android.os.Looper
 import com.lumawing.sdk.api.*
 import org.junit.*
@@ -9,6 +11,7 @@ import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.Config
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.shadows.ShadowNetwork
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -25,6 +28,7 @@ class WingEngineTest {
     private lateinit var engine: WingEngine
     @Before fun setup() {
         app = RuntimeEnvironment.getApplication()
+        shadowOf(app).grantPermissions(Manifest.permission.ACCESS_NETWORK_STATE)
         firebase = FakeProvider("firebase"); af = FakeProvider("appsflyer"); ads = FakeAds(); source = FakeSource()
         engine = WingEngine(app, firebase, af, ads) { source }
     }
@@ -37,6 +41,263 @@ class WingEngineTest {
     private fun initialize(): WingInitReport {
         var result: WingInitReport? = null
         engine.initialize { result = it }; await { result != null }; return result!!
+    }
+    private fun foreground(): Activity = Robolectric.buildActivity(Activity::class.java)
+        .create().get().also { engine.onActivityResumed(it) }
+    private fun advance(ms: Long) = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(ms))
+    private fun callbacks() = shadowOf(app.getSystemService(ConnectivityManager::class.java)).networkCallbacks
+    private fun offline() { source.failure = WingFailure(WingError(WingErrorCode.CONFIG_REQUEST_FAILED)) }
+
+    @Test fun failureBeforeFirstActivityRecoversWithoutWaitingForPeriodicRefresh() {
+        offline()
+        assertEquals(WingInitState.FAILED, initialize().state)
+        advance(10_000)
+        assertEquals(1, source.requests.get())
+        source.failure = null
+        foreground()
+        advance(2_000)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, source.requests.get())
+        assertTrue(callbacks().isEmpty())
+    }
+    @Test fun rateLimitRetriesAtDeadlineAndCannotBeBypassedByInitializeOrResume() {
+        source.failure = RetryAfterFailure(60)
+        val activity = foreground()
+        assertEquals(WingErrorCode.CONFIG_RATE_LIMITED, initialize().errors.single().error)
+        source.failure = null
+        advance(2_000)
+        engine.onActivityPaused(activity)
+        advance(1_000)
+        engine.onActivityResumed(activity)
+        callbacks().single().onAvailable(ShadowNetwork.newInstance(123))
+        assertEquals(WingInitState.FAILED, initialize().state)
+        advance(56_900)
+        assertEquals(1, source.requests.get())
+        advance(500)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, source.requests.get())
+    }
+    @Test fun rateLimitWithoutAnyOtherSignalStillRetriesAtDeadline() {
+        source.failure = RetryAfterFailure(60)
+        foreground()
+        assertEquals(WingInitState.FAILED, initialize().state)
+        source.failure = null
+        advance(59_900)
+        assertEquals(1, source.requests.get())
+        advance(500)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, source.requests.get())
+    }
+    @Test fun longRateLimitSurvivesPeriodicRefreshAndDoesNotRetryInBackground() {
+        source.failure = RetryAfterFailure(360)
+        val activity = foreground()
+        assertEquals(WingInitState.FAILED, initialize().state)
+        source.failure = null
+        advance(305_000)
+        engine.onActivityPaused(activity)
+        advance(60_000)
+        assertEquals(1, source.requests.get())
+        engine.onActivityResumed(activity)
+        advance(500)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, source.requests.get())
+    }
+    @Test fun restoredNetworkAcceleratesBackoffAndDuplicateSignalsCoalesce() {
+        offline()
+        foreground()
+        initialize()
+        advance(1_500)
+        await { source.fallbacks == 2 }
+        source.failure = null
+        val callback = callbacks().single()
+        val network = ShadowNetwork.newInstance(321)
+        repeat(3) { callback.onAvailable(network) }
+        advance(1_500) // before the ordinary four-second second retry
+        await { engine.getStatus().state == WingInitState.READY }
+        assertTrue(callbacks().isEmpty())
+        callback.onAvailable(ShadowNetwork.newInstance(322))
+        advance(70_000)
+        assertEquals(3, source.requests.get())
+        assertEquals(listOf(1, 1, 1), listOf(firebase.starts, af.starts, ads.starts))
+    }
+    @Test fun cachedStartupResumesRecoveryOnlyInForegroundWithoutRestartingProviders() {
+        offline()
+        source.cached = true
+        val activity = foreground()
+        assertEquals(WingInitState.DEGRADED, initialize().state)
+        val stale = callbacks().single()
+        engine.onActivityPaused(activity)
+        advance(600)
+        assertTrue(callbacks().isEmpty())
+        stale.onAvailable(ShadowNetwork.newInstance(123))
+        advance(10_000)
+        assertEquals(1, source.requests.get())
+        source.failure = null
+        engine.onActivityResumed(activity)
+        advance(1_500)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, source.requests.get())
+        assertEquals(listOf(1, 1, 1), listOf(firebase.starts, af.starts, ads.starts))
+    }
+    @Test fun recoveryRetriesOnlyFailedModules() {
+        af.failure = WingError(WingErrorCode.MODULE_INIT_FAILED, "appsflyer")
+        ads.autoInitialize = false
+        foreground()
+        initialize()
+        af.failure = null
+        advance(1_500)
+        await { af.starts == 2 }
+        assertEquals(1, firebase.starts)
+        assertEquals(1, ads.starts)
+        ads.completions.single()(null)
+        assertEquals(WingInitState.READY, engine.getStatus().state)
+        assertTrue(callbacks().isEmpty())
+    }
+    private fun exhaustFastRetries() {
+        offline()
+        foreground()
+        initialize()
+        listOf(1L, 4L, 15L, 60L).forEachIndexed { index, seconds ->
+            advance(seconds * 1_000 + 500)
+            await { source.fallbacks == index + 2 }
+        }
+    }
+    @Test fun repeatedFailuresStopFastRetriesAndShutdownDetachesNetworkObserver() {
+        exhaustFastRetries()
+        advance(100_000)
+        assertEquals(5, source.requests.get())
+        val stale = callbacks().single()
+        engine.shutdown()
+        assertTrue(callbacks().isEmpty())
+        stale.onAvailable(ShadowNetwork.newInstance(123))
+        advance(180_000)
+        assertEquals(5, source.requests.get())
+    }
+    @Test fun lateNetworkRestorationAfterRetryBudgetStillRecoversOnce() {
+        exhaustFastRetries()
+        advance(61_000)
+        source.failure = null
+        val callback = callbacks().single()
+        repeat(3) { callback.onAvailable(ShadowNetwork.newInstance(100 + it)) }
+        advance(500)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(6, source.requests.get())
+        assertTrue(callbacks().isEmpty())
+    }
+    @Test fun noNetworkPermissionStillAllowsTimedRecovery() {
+        shadowOf(app).denyPermissions(Manifest.permission.ACCESS_NETWORK_STATE)
+        offline()
+        foreground()
+        initialize()
+        assertTrue(callbacks().isEmpty())
+        source.failure = null
+        advance(1_500)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, source.requests.get())
+    }
+    @Test fun healthyForegroundTransitionsDontTriggerExtraRequestsOrMonitoring() {
+        val activity = foreground()
+        initialize()
+        repeat(3) {
+            engine.onActivityPaused(activity)
+            advance(1_000)
+            engine.onActivityResumed(activity)
+            advance(1_000)
+        }
+        assertEquals(1, source.requests.get())
+        assertTrue(callbacks().isEmpty())
+    }
+    @Test fun retryableModuleRecoversUsingValidCacheWhenNetworkRemainsOffline() {
+        source.cached = true
+        offline()
+        af.failure = WingError(WingErrorCode.MODULE_INIT_FAILED, "appsflyer")
+        foreground()
+        initialize()
+        af.failure = null
+        advance(1_500)
+        await { engine.getStatus().modules["appsflyer"] == WingModuleState.READY }
+        assertEquals(listOf(1, 2, 1), listOf(firebase.starts, af.starts, ads.starts))
+        assertEquals(WingInitState.DEGRADED, engine.getStatus().state)
+        assertFalse(source.fallbackOnMain)
+        source.failure = null
+        advance(5_000)
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(2, af.starts)
+    }
+    @Test fun timeoutReadsCacheOffMainAndLateResultCannotReplaceIt() {
+        source.cached = true
+        val gate = CountDownLatch(1)
+        source.block = gate
+        engine.initialize()
+        await { source.requests.get() == 1 }
+        advance(5_100)
+        try {
+            await { engine.getStatus().state == WingInitState.DEGRADED }
+            assertEquals(WingErrorCode.CONFIG_TIMEOUT, engine.getStatus().errors.single().error)
+            assertFalse(source.fallbackOnMain)
+        } finally { gate.countDown() }
+        assertEquals("cache", engine.getStatus().configSource)
+    }
+    @Test fun productMismatchDoesNotUseCacheOrRetryOnEveryResume() {
+        source.cached = true
+        source.failure = WingFailure(WingError(WingErrorCode.PRODUCT_ID_MISMATCH))
+        val activity = foreground()
+        initialize()
+        advance(2_000)
+        engine.onActivityPaused(activity)
+        advance(1_000)
+        engine.onActivityResumed(activity)
+        advance(5_000)
+        assertEquals(1, source.requests.get())
+        assertTrue(callbacks().isEmpty())
+        assertEquals(0, source.fallbacks)
+        assertEquals(0, ads.starts)
+    }
+    @Test fun reentrantInitializeFromFailedStatusReceivesItsOwnOutcome() {
+        offline()
+        val results = mutableListOf<WingInitState>()
+        var retried = false
+        engine.addStatusListener { report ->
+            if (!retried && report.state == WingInitState.FAILED) {
+                retried = true
+                source.failure = null
+                engine.initialize { results.add(it.state) }
+            }
+        }
+        engine.initialize { results.add(it.state) }
+        await { engine.getStatus().state == WingInitState.READY }
+        assertEquals(listOf(WingInitState.FAILED, WingInitState.READY), results)
+        assertEquals(2, source.requests.get())
+    }
+    @Test fun publicStatusCannotChangeModuleReadinessOrDiagnostics() {
+        foreground()
+        val report = initialize()
+        assertThrows(UnsupportedOperationException::class.java) {
+            (report.modules as MutableMap<String, WingModuleState>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (report.errors as MutableList<WingError>).add(WingError(WingErrorCode.INIT_TIMEOUT))
+        }
+        assertTrue(engine.createAd(WingAdType.REWARDED, null).getAvailability().ready)
+        assertTrue(engine.getStatus().errors.isEmpty())
+    }
+    @Test fun replacementSlotIsPreloadedAfterCloseWithoutAnotherResumeOrPoll() {
+        val activity = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
+        engine.onActivityResumed(activity)
+        initialize()
+        engine.createAd(WingAdType.REWARDED, null).show(activity, object : WingAdListener {})
+        val display = ads.instances.single().showListener!!
+        display.onShown()
+        source.config = source.config.copy(digest = "next", placements = listOf(WingAdPlacement("new", WingAdType.REWARDED, "next")))
+        WingEngine::class.java.getDeclaredField("lastRefresh").apply { isAccessible = true }.setLong(engine, 0)
+        WingEngine::class.java.getDeclaredMethod("refreshConfig").apply { isAccessible = true }.invoke(engine)
+        await { engine.getStatus().configDigest == "next" }
+        assertEquals(1, ads.creates)
+        display.onClosed()
+        advance(10)
+        assertEquals(2, ads.creates)
+        assertTrue(engine.createAd(WingAdType.REWARDED, null).getAvailability().ready)
+        assertEquals(1, ads.instances.first().closes)
     }
     @Test fun debugConfigUsesAcceptedSnapshotAndRequiresDebug() {
         engine.setDebug(true)
@@ -455,14 +716,19 @@ class WingEngineTest {
     }
     class FocusedActivity : Activity() { override fun hasWindowFocus() = true }
     private class FakeSource : ConfigSource {
-        val requests = AtomicInteger(); var fallbacks = 0; var failure: WingFailure? = null
+        val requests = AtomicInteger(); @Volatile var fallbacks = 0; @Volatile var failure: Exception? = null
+        @Volatile var fallbackOnMain = false
         @Volatile var config = TestFixtures.config
         var cached = false; var block: CountDownLatch? = null
         override fun fetch(): ConfigSnapshot {
             requests.incrementAndGet(); block?.await(3, TimeUnit.SECONDS); failure?.let { throw it }
             return ConfigSnapshot(config, "{}", System.currentTimeMillis(), "remote")
         }
-        override fun fallback(): ConfigSnapshot? { fallbacks++; return if (cached) ConfigSnapshot(config, "{}", System.currentTimeMillis(), "cache") else null }
+        override fun fallback(): ConfigSnapshot? {
+            fallbackOnMain = Looper.myLooper() == Looper.getMainLooper()
+            fallbacks++
+            return if (cached) ConfigSnapshot(config, "{}", System.currentTimeMillis(), "cache") else null
+        }
         override fun save(snapshot: ConfigSnapshot) = Unit
     }
     private class FakeProvider(override val id: String) : AttributionProvider {

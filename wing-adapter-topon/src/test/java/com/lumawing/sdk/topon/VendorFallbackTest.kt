@@ -20,7 +20,7 @@ class VendorFallbackTest {
         assertAbsent("com.android.billingclient.api.BillingClient")
         val version = Class.forName("com.tiktok.iap.billing.GPBillVersions")
             .getMethod("getMajorVersion").invoke(null)
-        assertEquals("NONE", version.toString())
+        assertEquals("NONE", version?.toString())
         val proxy = Class.forName("com.tiktok.iap.billing.client.TTBillingFactory")
             .getMethod("createBillingProxy").invoke(null)
         assertEquals("com.tiktok.iap.billing.client.EmptyBillingProxy", proxy!!.javaClass.name)

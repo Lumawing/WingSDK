@@ -57,10 +57,10 @@ class WingPlugin : Plugin<Project> {
         }
         project.pluginManager.withPlugin("com.android.application") {
             // Constraints supply versions only when a host opts into these APIs; they add no FCM dependency.
-            project.dependencies.constraints.add("implementation", "com.google.firebase:firebase-messaging:25.1.1") {
-                because("Wing verified Firebase BoM 34.17.0 compatibility")
+            project.dependencies.constraints.add("implementation", "com.google.firebase:firebase-messaging:25.1.3") {
+                because("Wing verified Firebase BoM 34.19.0 compatibility")
             }
-            project.dependencies.constraints.add("implementation", "com.appsflyer:af-android-sdk:6.17.5") {
+            project.dependencies.constraints.add("implementation", "com.appsflyer:af-android-sdk:6.18.3") {
                 because("Wing remains the sole AppsFlyer initialization owner")
             }
             val components = project.extensions.getByType(ApplicationAndroidComponentsExtension::class.java)
@@ -129,37 +129,44 @@ abstract class WingDependenciesTask : DefaultTask() {
     @get:Input abstract val coordinates: ListProperty<String>
     @get:OutputFile abstract val reportFile: RegularFileProperty
     @TaskAction fun verify() {
-        val expected = mapOf("com.anythink.sdk:core-tpn" to "6.6.45", "com.appsflyer:af-android-sdk" to "6.17.5",
-            "com.verbto.tools:util" to "1.1.5",
-            "com.applovin:applovin-sdk" to "13.6.3", "com.google.android.gms:play-services-ads" to "25.4.0",
-            "com.unity3d.ads:unity-ads" to "4.18.0", "com.vungle:vungle-ads" to "7.7.7", "io.github.alex-only:max_adapter_tpn" to "1.3.0",
+        val expected = mapOf(
+            "com.anythink.sdk:core-tpn" to "6.6.72.1",
+            "com.verbto.tools:util" to "1.1.7",
+            "com.appsflyer:af-android-sdk" to "6.18.3",
+            "com.google.android.gms:play-services-ads" to "25.5.0",
+            "com.google.android.gms:play-services-ads-api" to "25.5.0",
+            "com.google.android.play:hsdp" to "2.2.0",
+            "com.unity3d.coherence:coherencelib" to "0.3.0",
             "com.google.firebase:firebase-analytics" to "23.2.0",
             "com.android.installreferrer:installreferrer" to "2.2",
-            "com.anythink.sdk:adapter-tpn-vungle" to "7.7.7.1.0",
-            "com.vungle:vungle-ads" to "7.7.7",
-            "com.anythink.sdk:adapter-tpn-unityads" to "4.18.0.1.0",
-            "com.unity3d.ads:unity-ads" to "4.18.0",
-            "com.anythink.sdk:adapter-tpn-taurusx" to "1.18.4.1.0",
-            "com.taurusx.tax:ads" to "1.18.4",
-            "com.anythink.sdk:adapter-tpn-pangle" to "8.1.0.3.1.0",
-            "com.pangle.global:pag-sdk" to "8.1.0.3",
-            "com.anythink.sdk:adapter-tpn-kwai" to "1.2.26.1.0",
+            "com.anythink.sdk:adapter-tpn-vungle" to "7.8.1.1.0",
+            "com.vungle:vungle-ads" to "7.8.1",
+            "com.anythink.sdk:adapter-tpn-unityads" to "4.22.0.1.0",
+            "com.unity3d.ads:unity-ads" to "4.22.0",
+            "com.anythink.sdk:adapter-tpn-taurusx" to "1.21.1.1.0",
+            "com.taurusx.tax:ads" to "1.21.1",
+            "com.anythink.sdk:adapter-tpn-pangle" to "8.4.0.6.1.0",
+            "com.pangle.global:pag-sdk" to "8.4.0.6",
+            "com.anythink.sdk:adapter-tpn-kwai" to "1.2.26.1.1",
             "io.github.kwainetwork:adApi" to "1.2.26",
             "io.github.kwainetwork:adImpl" to "1.2.26",
-            "com.anythink.sdk:adapter-tpn-admob" to "25.4.0.1.1",
-            "com.anythink.sdk:adapter-tpn-sdm" to "6.5.77.1.1",
-            "com.smartdigimkttech.sdk:smartdigimkttech-sdk" to "6.5.77",
-            "com.anythink.sdk:adapter-tpn-applovin" to "13.6.3.1.0",
-            "com.applovin:applovin-sdk" to "13.6.3",
-            "io.github.alex-only:max_adapter_tpn" to "1.3.0",
-            "com.applovin.mediation:google-adapter" to "25.4.0.0",
-            "com.applovin.mediation:mintegral-adapter" to "17.1.71.0",
-            "com.applovin.mediation:bytedance-adapter" to "8.1.0.3.0",
-            "com.applovin.mediation:unityads-adapter" to "4.18.0.0",
-            "com.applovin.mediation:vungle-adapter" to "7.7.7.0",
-            "com.anythink.sdk:adapter-tpn-mintegral" to "17.1.71.1.0",
-            "com.mbridge.msdk.oversea:mbridge_android_sdk" to "17.1.71",
-            "com.anythink.sdk:tramini-plugin-tpn" to "6.6.45")
+            "com.anythink.sdk:adapter-tpn-admob" to "25.5.0.1.3",
+            "com.anythink.sdk:adapter-tpn-bigo" to "6.2.0.1.0",
+            "com.bigossp:bigo-ads" to "6.2.0",
+            "com.anythink.sdk:adapter-tpn-sdm" to "6.5.80.1.0",
+            "com.smartdigimkttech.sdk:smartdigimkttech-sdk" to "6.5.80",
+            "com.anythink.sdk:adapter-tpn-applovin" to "13.7.1.1.0",
+            "com.applovin:applovin-sdk" to "13.7.1",
+            "io.github.alex-only:max_adapter_tpn" to "1.3.4",
+            "com.applovin.mediation:google-adapter" to "25.5.0.0",
+            "com.applovin.mediation:bigoads-adapter" to "6.2.0.0",
+            "com.applovin.mediation:mintegral-adapter" to "17.2.21.0",
+            "com.applovin.mediation:bytedance-adapter" to "8.4.0.6.0",
+            "com.applovin.mediation:unityads-adapter" to "4.22.0.0",
+            "com.applovin.mediation:vungle-adapter" to "7.8.1.0",
+            "com.anythink.sdk:adapter-tpn-mintegral" to "17.2.21.1.2",
+            "com.mbridge.msdk.oversea:mbridge_android_sdk" to "17.2.21",
+            "com.anythink.sdk:tramini-plugin-tpn" to "6.6.72.1")
         val values = coordinates.get()
         val mixed = values.filter { it.startsWith("com.lumawing:") && it.substringAfterLast(':') != WingRelease.version }
         if (mixed.isNotEmpty()) throw GradleException("WING-8006: Wing ${WingRelease.version} resolved incompatible modules: ${mixed.joinToString()}. Remove manually pinned Wing dependencies.")
@@ -167,7 +174,7 @@ abstract class WingDependenciesTask : DefaultTask() {
             if (values.none { it == "$module:$version" }) throw GradleException("WING-8003: Expected $module:$version; resolved ${values.filter { it.startsWith("$module:") }.ifEmpty { listOf("missing") }.joinToString()}. Remove conflicting overrides or contact Wing maintenance.")
         }
         if (values.any { it.startsWith("com.google.firebase:firebase-messaging:") }) {
-            val messaging = mapOf("firebase-messaging" to "25.1.1", "firebase-common" to "22.2.0", "firebase-installations" to "19.1.2")
+            val messaging = mapOf("firebase-messaging" to "25.1.3", "firebase-common" to "22.2.1", "firebase-installations" to "19.1.2")
             for ((module, version) in messaging) {
                 if ("com.google.firebase:$module:$version" !in values)
                     throw GradleException("WING-8003: Push requires com.google.firebase:$module:$version from the Wing Firebase baseline. Remove conflicting overrides.")
@@ -218,13 +225,13 @@ abstract class WingConfigTask : DefaultTask() {
             val config = envelope["config"] as Map<*, *>
             if (config["product_id"] != productCode.get() || config["package"] != applicationId.get() || config["platform"] != "android") fail("WING-8002")
             val firebaseSection = config["firebase"] as Map<*, *>
-            val pushEnabled = if (firebaseSection.containsKey("push_enabled")) firebaseSection["push_enabled"] as? Boolean
+            // Internal delivery requires FCM. A host can also use FCM independently of that business flag.
+            val internalPush = if (firebaseSection.containsKey("push_enabled")) firebaseSection["push_enabled"] as? Boolean
                 ?: throw GradleException("WING-8005: firebase.push_enabled must be a boolean.") else false
             val hasMessaging = messagingCoordinates.get().isNotEmpty()
-            if (pushEnabled && !hasMessaging) throw GradleException("WING-8003: Push is enabled for this product. Add implementation 'com.google.firebase:firebase-messaging' without a version to the application module.")
-            if (!pushEnabled && hasMessaging) throw GradleException("WING-8003: firebase-messaging is present but firebase.push_enabled is false or missing. Enable push for this product before rebuilding, or remove the FCM dependency.")
-            if (hasMessaging && messagingCoordinates.get() != listOf("com.google.firebase:firebase-messaging:25.1.1"))
-                throw GradleException("WING-8003: Wing requires firebase-messaging:25.1.1; remove conflicting overrides.")
+            if (internalPush && !hasMessaging) throw GradleException("WING-8003: Push is enabled for this product. Add implementation 'com.google.firebase:firebase-messaging' without a version to the application module.")
+            if (hasMessaging && messagingCoordinates.get() != listOf("com.google.firebase:firebase-messaging:25.1.3"))
+                throw GradleException("WING-8003: Wing requires firebase-messaging:25.1.3; remove conflicting overrides.")
             val firebaseText = firebaseSection["content"] as String
             if (firebaseText.toByteArray().size > 262_144) fail("WING-8005")
             val firebase = JsonSlurper().parseText(firebaseText) as Map<*, *>
@@ -235,11 +242,14 @@ abstract class WingConfigTask : DefaultTask() {
             val appId = (client["client_info"] as Map<*, *>)["mobilesdk_app_id"] as String
             val key = ((client["api_key"] as List<*>).first() as Map<*, *>)["current_key"] as String
             val topon = config["topon"] as Map<*, *>
+            if (!(config["admob_app_id"] as? String).orEmpty().matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) {
+                throw GradleException("WING-8005: Invalid admob_app_id. Use the Android AdMob App ID (ca-app-pub-…~…) in Wing.")
+            }
             listOf(config["appsflyer_dev_key"], config["admob_app_id"], topon["app_id"], topon["app_key"], appId, key, info["project_id"]).forEach {
                 if (it !is String || it.isBlank()) fail("WING-8005")
             }
             val senderId = info["project_number"]?.toString()
-            if (pushEnabled && senderId.isNullOrBlank()) throw GradleException("WING-8005: Push requires project_number (Sender ID) in the Firebase configuration.")
+            if (hasMessaging && senderId.isNullOrBlank()) throw GradleException("WING-8005: FCM requires project_number (Sender ID) in the Firebase configuration.")
             val placements = topon["placements"] as List<*>
             val ids = mutableSetOf<String>()
             placements.forEach { value ->
@@ -260,7 +270,7 @@ abstract class WingConfigTask : DefaultTask() {
             res.writeText("<resources>\n" + values.entries.joinToString("\n") { (k, v) -> "<string name=\"$k\" translatable=\"false\">${xml(v)}</string>" } + "\n</resources>")
             // These names are read before Application.onCreate through getIdentifier.
             val keep = resDirectory.file("raw/wing_firebase_keep.xml").get().asFile
-            if (pushEnabled) {
+            if (hasMessaging) {
                 keep.parentFile.mkdirs()
                 keep.writeText("<resources xmlns:tools=\"http://schemas.android.com/tools\" tools:keep=\"" +
                     listOf("wing_product_code", "google_app_id", "google_api_key", "project_id", "gcm_defaultSenderId")
@@ -269,7 +279,7 @@ abstract class WingConfigTask : DefaultTask() {
             val asset = assetsDirectory.file("wing/config.json").get().asFile
             asset.parentFile.mkdirs(); asset.writeText(body)
             val bootstrap = assetsDirectory.file("wing/firebase-bootstrap.json").get().asFile
-            if (pushEnabled) bootstrap.writeText(JsonOutput.toJson(linkedMapOf(
+            if (hasMessaging) bootstrap.writeText(JsonOutput.toJson(linkedMapOf(
                 "schema" to 1, "product_code" to productCode.get(), "package" to applicationId.get(),
                 "app_id" to appId, "api_key" to key, "project_id" to info["project_id"],
                 "sender_id" to senderId, "storage_bucket" to info["storage_bucket"])))
@@ -289,7 +299,7 @@ abstract class WingConfigTask : DefaultTask() {
                 val document = factory.newDocumentBuilder().parse(host)
                 val node = document.getElementsByTagName("application").item(0) as? org.w3c.dom.Element
                 node?.getAttributeNS("http://schemas.android.com/apk/res/android", "allowBackup")?.takeIf { it.isNotBlank() }?.let { backup = it }
-                if (pushEnabled) {
+                if (hasMessaging) {
                     val services = document.getElementsByTagName("service")
                     for (i in 0 until services.length) {
                         val service = services.item(i) as org.w3c.dom.Element
@@ -306,7 +316,7 @@ abstract class WingConfigTask : DefaultTask() {
             }
             manifestFile.get().asFile.apply {
                 parentFile.mkdirs()
-                val provider = if (pushEnabled) "<provider android:name=\"com.lumawing.sdk.firebase.WingFirebaseBootstrapProvider\" android:authorities=\"${xml(applicationId.get())}.wing.firebase.bootstrap\" android:exported=\"false\" android:initOrder=\"100\" />" else ""
+                val provider = if (hasMessaging) "<provider android:name=\"com.lumawing.sdk.firebase.WingFirebaseBootstrapProvider\" android:authorities=\"${xml(applicationId.get())}.wing.firebase.bootstrap\" android:exported=\"false\" android:initOrder=\"100\" />" else ""
                 writeText("<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" xmlns:tools=\"http://schemas.android.com/tools\"><application android:allowBackup=\"${xml(backup)}\" tools:replace=\"android:allowBackup\">$provider</application></manifest>")
             }
         } catch (e: GradleException) { throw e }

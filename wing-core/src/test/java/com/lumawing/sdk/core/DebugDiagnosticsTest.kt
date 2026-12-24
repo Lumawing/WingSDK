@@ -5,6 +5,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class DebugDiagnosticsTest {
+    @Test fun accountChangesKeepLateCallbacksAndProjectKeysProtected() {
+        DebugDiagnostics.protect("permanent-fixture-key")
+        repeat(64) { DebugDiagnostics.protectUser("fixture-account-$it") }
+        DebugDiagnostics.protectUser(null)
+        assertEquals("[redacted] [redacted] [redacted] user_id=[redacted]",
+            DebugDiagnostics.sanitize("permanent-fixture-key fixture-account-62 fixture-account-63 user_id=fixture-account-0"))
+    }
     @Test fun secretsAreRemovedWhileVendorCodesAndCausesRemain() {
         DebugDiagnostics.protect("fixture-secret-abcdef")
         val value = "code=4001 platformCode=[204] app_key=fixture-secret-abcdef " +

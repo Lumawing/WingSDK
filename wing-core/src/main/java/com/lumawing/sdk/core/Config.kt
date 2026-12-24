@@ -9,6 +9,7 @@ class WingFailure(val wingError: WingError) : Exception(wingError.code)
 fun fail(code: WingErrorCode, module: String = "config", stage: String = "validate"): Nothing =
     throw WingFailure(WingError(code, module, stage))
 
+/** pushEnabled denotes installed FCM capability for identity checks, never permission to send internal pushes. */
 data class FirebaseConfig(val appId: String, val apiKey: String, val projectId: String, val senderId: String?, val storageBucket: String?,
     val pushEnabled: Boolean = false)
 data class WingConfig(
@@ -63,6 +64,8 @@ object ConfigParser {
                 WingAdPlacement(required(p, "placement_id"), type, digest)
             }
             if (placements.map { it.id }.toSet().size != placements.size) fail(WingErrorCode.CONFIG_RESPONSE_INVALID)
+            val adMobId = required(json, "admob_app_id")
+            if (!adMobId.matches(Regex("ca-app-pub-[0-9]{16}~[0-9]{10}"))) fail(WingErrorCode.CONFIG_RESPONSE_INVALID)
             val deduction = required(json, "af_revenue_deduction_percent").toBigDecimal()
             val threshold = required(json, "af_ecpm_threshold").toBigDecimal()
             if (deduction < BigDecimal.ZERO || deduction > BigDecimal(100) || threshold.signum() < 0 || threshold.stripTrailingZeros().scale() > 1) fail(WingErrorCode.CONFIG_RESPONSE_INVALID)
@@ -70,7 +73,7 @@ object ConfigParser {
             if (!events.containsAll(listOf("ad_impression", "ad_impression_001"))) fail(WingErrorCode.CONFIG_REQUIRED_FIELD_MISSING)
             if (events.any { it !in setOf("ad_impression", "ad_impression_001") }) fail(WingErrorCode.PROTOCOL_UNSUPPORTED)
             return WingConfig(productCode, packageName, fb, required(json, "appsflyer_dev_key"), required(topon, "app_id"),
-                required(topon, "app_key"), required(json, "admob_app_id"), placements, RevenuePolicy(threshold, deduction), digest,
+                required(topon, "app_key"), adMobId, placements, RevenuePolicy(threshold, deduction), digest,
                 RevenueRules.parse(json.get("af_media_source_rules")))
         } catch (e: WingFailure) { throw e }
         catch (_: Exception) { fail(WingErrorCode.CONFIG_RESPONSE_INVALID) }

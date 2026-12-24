@@ -11,19 +11,22 @@
 -dontwarn org.openjsse.javax.net.ssl.SSLSocket
 -dontwarn org.openjsse.net.ssl.OpenJSSE
 
-# Pangle 8.1.0.3 leaves these CLASS-retention annotation descriptors in its AAR.
+# Pangle 8.4.0.6 leaves these CLASS-retention annotation descriptors in its AAR.
 # They are not executable types. VendorOptionalTypesTest verifies the references.
 -dontwarn com.bytedance.sdk.openadsdk.core.model.NetExtParams$RenderType
 -dontwarn com.bytedance.sdk.openadsdk.core.settings.TTSdkSettings$FETCH_REQUEST_SOURCE
 
-# Pangle's TikTok companion 1.6.0 detects Billing at runtime and selects
+# Pangle's TikTok companion 1.7.0 detects Billing at runtime and selects
 # EmptyBillingProxy when absent. Do not add purchases to an ads-only host.
-# Tests execute the no-Billing fallback; hosts providing Billing need their own
-# IAP compatibility validation. Keep these exceptions exact, not a package glob.
--dontwarn com.android.billingclient.api.BillingClient
--dontwarn com.android.billingclient.api.BillingClient$Builder
--dontwarn com.android.billingclient.api.BillingClientStateListener
--dontwarn com.android.billingclient.api.PurchasesUpdatedListener
+# Limit exceptions to TikTok's optional V8 callers. Never suppress missing
+# Billing APIs referenced by a host or another SDK.
+-dontwarn com.tiktok.iap.billing.client.V8BillingProxy
+-dontwarn com.tiktok.iap.billing.client.V8BillingProxy$1
+-dontwarn com.tiktok.iap.billing.client.V8BillingProxy$2
+-dontwarn com.tiktok.iap.billing.client.V8BillingProxy$3
+-dontwarn com.tiktok.iap.billing.client.V8BillingProxy$5
+-dontwarn com.tiktok.iap.billing.client.V8BillingProxy$6
+-dontwarn com.tiktok.iap.billing.client.V8ProductDetailCompat
 
 # Kwai 1.2.26 weapon component: all references to this absent domestic-SDK
 # bridge are inside catch-all/Throwable handlers. Tests audit every call site

@@ -11,7 +11,7 @@ import com.lumawing.sdk.core.FirebaseBootstrapConfig
 import com.lumawing.sdk.core.WingFailure
 import com.lumawing.sdk.core.fail
 
-/** Registered by the Wing plugin only in push-enabled applications. No message handling here. */
+/** Registered for variants containing FCM, including host-only messaging. No message handling here. */
 class WingFirebaseBootstrapProvider : ContentProvider() {
     override fun onCreate(): Boolean {
         try {

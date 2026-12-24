@@ -7,18 +7,16 @@ import org.junit.Test
 
 class ConfigParserTest {
     private val gson = Gson()
-    private fun fixture(): JsonObject {
-        val firebase = mapOf("project_info" to mapOf("project_id" to "test-project", "project_number" to "123"),
-            "client" to listOf(mapOf("client_info" to mapOf("mobilesdk_app_id" to "1:123:android:fixture", "android_client_info" to mapOf("package_name" to "com.test.demo")),
-                "api_key" to listOf(mapOf("current_key" to "fake-api-key")))))
-        return gson.toJsonTree(mapOf("product_id" to "G1", "package" to "com.test.demo", "platform" to "android",
-            "firebase" to mapOf("content" to gson.toJson(firebase)), "appsflyer_dev_key" to "fake-af-key", "admob_app_id" to "fake-admob-app",
-            "topon" to mapOf("app_id" to "fake-topon", "app_key" to "fake-topon-key", "placements" to listOf(mapOf("ad_type" to "rewarded", "placement_id" to "fake-r"))),
-            "required_events" to listOf("ad_impression", "ad_impression_001"), "af_revenue_deduction_percent" to 20, "af_ecpm_threshold" to 5)).asJsonObject
-    }
+    private fun fixture() = TestFixtures.configJson("com.test.demo")
     private fun parse(json: JsonObject = fixture()) = ConfigParser.parse(gson.toJson(json), "G1", "com.test.demo")
     private fun error(code: WingErrorCode, action: () -> Unit) {
         try { action(); fail("Expected ${code.code}") } catch (e: WingFailure) { assertEquals(code, e.wingError.error) }
+    }
+    @Test fun adMobAppIdMustNotBeAnAdUnitOrPlaceholder() {
+        for (value in listOf("ca-app-pub-3940256099942544/6300978111", "fake-admob", "ca-app-pub-1~2")) {
+            val json = fixture().apply { addProperty("admob_app_id", value) }
+            error(WingErrorCode.CONFIG_RESPONSE_INVALID) { parse(json) }
+        }
     }
     @Test fun partialPlacementsAreValid() { assertEquals(listOf(WingAdType.REWARDED), parse().placements.map { it.type }) }
     @Test fun pushIsOptInAndDoesNotChangeExistingIdentityScope() {

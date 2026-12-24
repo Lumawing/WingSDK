@@ -31,3 +31,13 @@ class ManifestContractTest(unittest.TestCase):
         combined = '<manifest><queries><intent><action name="a"/><category name="b"/></intent></queries></manifest>'
         separate = '<manifest><queries><intent><action name="a"/></intent><intent><category name="b"/></intent></queries></manifest>'
         self.assertNotEqual(self.digest(combined), self.digest(separate))
+
+    def test_internal_switch_cannot_change_fcm_dependencies_or_manifest(self):
+        internal = dict(push_fixture=True, internal_push=True, third_party_coordinates=['messaging'],
+                        manifest_contract_sha256={'alphaDebug': 'a', 'alphaRelease': 'b'})
+        external = dict(internal, internal_push=False)
+        matrix.verify_fcm_parity(internal, external)
+        for override in (dict(internal_push=True), dict(push_fixture=False),
+                         dict(third_party_coordinates=[]), dict(manifest_contract_sha256={'alphaDebug': 'a'})):
+            with self.subTest(override=override), self.assertRaises(RuntimeError):
+                matrix.verify_fcm_parity(internal, dict(external, **override))

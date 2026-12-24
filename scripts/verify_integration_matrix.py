@@ -5,6 +5,7 @@ import hashlib
 import os
 import subprocess
 import tempfile
+import zipfile
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
@@ -22,6 +23,16 @@ def manifest_contract_digest(manifest):
                 children.append(('queries', [], '', sorted(query_children, key=repr)))
         return (element.tag, sorted(element.attrib.items()), (element.text or '').strip(), sorted(children, key=repr))
     return hashlib.sha256(json.dumps(node(manifest), sort_keys=True).encode()).hexdigest()
+
+
+def verify_fcm_parity(internal, external):
+    """The internal sending switch must not change the host's FCM integration."""
+    if not (internal['push_fixture'] and external['push_fixture']
+            and internal['internal_push'] is True and external['internal_push'] is False):
+        raise RuntimeError('Expected one internal and one host-only FCM fixture')
+    for key in ('third_party_coordinates', 'manifest_contract_sha256'):
+        if internal[key] != external[key]:
+            raise RuntimeError(f'Internal and host-only FCM fixtures differ in {key}')
 
 
 def run_matrix(repository, snapshot, offline=False, *, agp='8.10.1', compile_sdk=36,
@@ -98,7 +109,9 @@ wingSdk { productCode.set('G1017') }
             # The SDK must not raise the host targetSdk or force its own Java source level.
             app = app.replace('targetSdk=36', 'targetSdk=34').replace('targetSdk 36', 'targetSdk 34')
             if push:
-                app += '\ndependencies { implementation("com.google.firebase:firebase-messaging"); implementation("com.appsflyer:af-android-sdk") }\n'
+                # An external FCM host only needs to declare Messaging, without its own version.
+                af = '; implementation("com.appsflyer:af-android-sdk")' if push_switch is not False else ''
+                app += '\ndependencies { implementation("com.google.firebase:firebase-messaging")' + af + ' }\n'
                 # Also exercise resource shrinking: bootstrap identity resources must survive.
                 app += '\nandroid.buildTypes.getByName("release").isShrinkResources = true\n' if dsl == 'kts' else '\nandroid.buildTypes.release.shrinkResources = true\n'
             app_file.write_text(app)
@@ -214,7 +227,10 @@ class RevenueClient {
             if code: raise RuntimeError(f'Matrix {name} failed; inspect {logfile}')
             manifest_digests = {}
             manifest_contracts = {}
-            for variant, expected in [('alphaDebug', 'false'), ('betaDebug', 'true')]:
+            variants = [('alphaDebug', 'false'), ('betaDebug', 'true')]
+            if ':app:assembleAlphaRelease' in tasks:
+                variants.append(('alphaRelease', 'false'))
+            for variant, expected in variants:
                 paths = list((home/f'app/build/intermediates/merged_manifests/{variant}').rglob('AndroidManifest.xml'))
                 if len(paths) != 1: raise RuntimeError(f'Missing merged manifest: {name}/{variant}')
                 manifest = ET.parse(paths[0]).getroot()
@@ -225,17 +241,31 @@ class RevenueClient {
                 if manifest.find('uses-sdk').get('{http://schemas.android.com/apk/res/android}targetSdkVersion') != '34':
                     raise RuntimeError(f'Host targetSdk changed: {name}/{variant}')
                 names = [node.get('{http://schemas.android.com/apk/res/android}name') for node in manifest.findall('application/provider')]
-                if ('com.lumawing.sdk.firebase.WingFirebaseBootstrapProvider' in names) != push:
+                if names.count('com.lumawing.sdk.firebase.WingFirebaseBootstrapProvider') != int(push):
                     raise RuntimeError(f'Push bootstrap registration mismatch: {name}/{variant}')
                 if 'com.google.firebase.provider.FirebaseInitProvider' in names:
                     raise RuntimeError(f'Duplicate default Firebase initializer: {name}/{variant}')
-                assets = list((home/f'app/build/generated').rglob('firebase-bootstrap.json'))
-                if bool(assets) != push: raise RuntimeError(f'Push bootstrap asset mismatch: {name}')
+                android_name = '{http://schemas.android.com/apk/res/android}name'
+                handlers = [service.get(android_name) for service in manifest.findall('application/service')
+                            if any(a.get(android_name) == 'com.google.firebase.MESSAGING_EVENT'
+                                   for a in service.findall('intent-filter/action'))
+                            and service.get(android_name) != 'com.google.firebase.messaging.FirebaseMessagingService']
+                if handlers != (['example.HostMessagingService'] if push else []):
+                    raise RuntimeError(f'Unexpected application FCM service: {name}/{variant}')
+            apks = list((home/'app/build/outputs/apk').rglob('*.apk'))
+            if len(apks) != len(variants): raise RuntimeError(f'Missing APK for {name}')
+            snapshot_bytes = selected_snapshot.read_bytes()
+            for apk in apks:
+                with zipfile.ZipFile(apk) as archive:
+                    if archive.read('assets/wing/config.json') != snapshot_bytes:
+                        raise RuntimeError(f'Wing rewrote the product snapshot: {name}/{apk.name}')
+                    if ('assets/wing/firebase-bootstrap.json' in archive.namelist()) != push:
+                        raise RuntimeError(f'FCM bootstrap asset mismatch: {name}/{apk.name}')
             dependency_report = home/'app/build/reports/wing/alphaDebug-dependencies.txt'
             coordinates = dependency_report.read_text().splitlines()
             third_party = sorted(x for x in coordinates if not x.startswith('com.lumawing:'))
-            if not push and any(x.startswith('com.google.firebase:firebase-messaging:') for x in third_party):
-                raise RuntimeError(f'FCM was added to a host that did not opt in: {name}')
+            if any(x.startswith('com.google.firebase:firebase-messaging:') for x in third_party) != push:
+                raise RuntimeError(f'FCM dependency mismatch: {name}')
             if 'Missing class ' in logfile.read_text(): raise RuntimeError(f'Matrix {name} has missing classes')
             if java_target == 8 and language == 'java':
                 classes = list((home/'app/build/intermediates/javac/alphaDebug').rglob('Integration.class'))
@@ -244,6 +274,7 @@ class RevenueClient {
             results.append(dict(language=language, dsl=dsl, agp=agp, compile_sdk=compile_sdk, java_target=java_target,
                                 legacy_configuration=legacy, variants=tasks, host_manifest_preserved=True, host_target_sdk_preserved=True,
                                 push_fixture=push, bootstrap_registration_verified=True, uses_conversion_listener=push,
+                                internal_push=json.loads(snapshot_bytes)['config']['firebase'].get('push_enabled', False),
                                 uses_revenue_listener=revenue,
                                 third_party_coordinates=third_party, merged_manifest_sha256=manifest_digests,
                                 manifest_contract_sha256=manifest_contracts, version=version))

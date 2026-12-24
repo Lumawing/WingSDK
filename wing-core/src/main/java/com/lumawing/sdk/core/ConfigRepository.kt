@@ -18,12 +18,15 @@ interface ConfigSource {
 class ConfigRepository(private val app: Application) : ConfigSource {
     private val gson = Gson()
     private val file = AtomicFile(File(app.noBackupFilesDir, "wing-config-v1.json"))
+    // Only the variant with FCM has the bootstrap asset. Neither the internal push switch
+    // nor an older cached response can change the installed app's Firebase identity checks.
+    private val hasMessaging = app.assets.list("wing")?.contains("firebase-bootstrap.json") == true
     val packaged: ConfigSnapshot = envelope(app.assets.open("wing/config.json").bufferedReader().use { it.readText() }, "packaged")
-    private fun envelope(text: String, source: String, packagedPushEnabled: Boolean? = null): ConfigSnapshot {
+    private fun envelope(text: String, source: String): ConfigSnapshot {
         val json = JsonParser.parseString(text).asJsonObject
         val raw = gson.toJson(json.getAsJsonObject("config"))
         val product = json.getAsJsonObject("config").get("product_id").asString
-        return ConfigSnapshot(ConfigParser.parse(raw, product, app.packageName, packagedPushEnabled), raw, json.get("fetched_at").asLong, source)
+        return ConfigSnapshot(ConfigParser.parse(raw, product, app.packageName, hasMessaging), raw, json.get("fetched_at").asLong, source)
     }
     override fun fetch(): ConfigSnapshot {
         val connection = URI("https://wing.eventtrack.top/sdk/v1/api/products/${packaged.config.productCode}/config/").toURL().openConnection() as HttpURLConnection
@@ -48,7 +51,7 @@ class ConfigRepository(private val app: Application) : ConfigSource {
             }
             if (bytes.size > 1_048_576) fail(WingErrorCode.CONFIG_RESPONSE_INVALID)
             val raw = bytes.toString(Charsets.UTF_8)
-            val config = ConfigParser.parse(raw, packaged.config.productCode, app.packageName, packaged.config.firebase.pushEnabled)
+            val config = ConfigParser.parse(raw, packaged.config.productCode, app.packageName, hasMessaging)
             if (!config.sameIdentity(packaged.config)) fail(WingErrorCode.CONFIG_IDENTITY_REBUILD_REQUIRED)
             return ConfigSnapshot(config, raw, System.currentTimeMillis(), "remote")
         } catch (e: WingFailure) { throw e }
@@ -56,14 +59,14 @@ class ConfigRepository(private val app: Application) : ConfigSource {
         catch (_: Exception) { fail(WingErrorCode.CONFIG_REQUEST_FAILED) }
         finally { connection.disconnect() }
     }
-    override fun fallback(): ConfigSnapshot? {
-        val cached = runCatching { envelope(file.openRead().bufferedReader().use { it.readText() }, "cache", packaged.config.firebase.pushEnabled) }.getOrNull()
+    @Synchronized override fun fallback(): ConfigSnapshot? {
+        val cached = runCatching { envelope(file.openRead().bufferedReader().use { it.readText() }, "cache") }.getOrNull()
         return listOfNotNull(cached, packaged).firstOrNull {
             val age = System.currentTimeMillis() - it.fetchedAt
             age in -60_000..(7L * 86_400_000) && it.config.sameIdentity(packaged.config)
         }
     }
-    override fun save(snapshot: ConfigSnapshot) {
+    @Synchronized override fun save(snapshot: ConfigSnapshot) {
         val data = gson.toJson(mapOf("fetched_at" to snapshot.fetchedAt, "config" to JsonParser.parseString(snapshot.raw))).toByteArray()
         val stream = file.startWrite()
         try { stream.write(data); file.finishWrite(stream) }

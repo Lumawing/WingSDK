@@ -22,7 +22,7 @@ public class WingConfigTaskTest {
         Map<String, Object> config = new LinkedHashMap<>();
         config.put("product_id", "G1"); config.put("package", "com.test.demo"); config.put("platform", "android");
         config.put("firebase", Map.of("content", JsonOutput.toJson(firebase)));
-        config.put("appsflyer_dev_key", "fake-af"); config.put("admob_app_id", "fake-admob");
+        config.put("appsflyer_dev_key", "fake-af"); config.put("admob_app_id", "ca-app-pub-3940256099942544~3347511713");
         config.put("topon", Map.of("app_id", "fake-app", "app_key", "fake-key", "placements", List.of()));
         config.put("required_events", List.of("ad_impression", "ad_impression_001"));
         config.put("af_revenue_deduction_percent", 20); config.put("af_ecpm_threshold", 5);
@@ -46,8 +46,15 @@ public class WingConfigTaskTest {
         Path directory = prepare("com.test.demo");
         GradleRunner.create().withProjectDir(directory.toFile()).withPluginClasspath().withArguments("generate", "--offline", "--console=plain").build();
         String xml = Files.readString(directory.resolve("build/generated/res/values/wing.xml"));
-        assertTrue(xml.contains("google_app_id")); assertTrue(xml.contains("fake-admob"));
+        assertTrue(xml.contains("google_app_id")); assertTrue(xml.contains("ca-app-pub-3940256099942544~3347511713"));
         assertTrue(Files.isRegularFile(directory.resolve("build/generated/assets/wing/config.json")));
+    }
+    @Test public void adUnitInPlaceOfAppIdFailsBeforePackaging() throws Exception {
+        Path directory = prepare("com.test.demo");
+        Path fixture = directory.resolve("fixture.json");
+        Files.writeString(fixture, Files.readString(fixture).replace("~3347511713", "/6300978111"));
+        String output = run(directory, true);
+        assertTrue(output.contains("WING-8005") && output.contains("admob_app_id"));
     }
     @Test public void mismatchedPackageFailsWithStableBuildCode() throws Exception {
         Path directory = prepare("com.wrong.demo");
@@ -79,13 +86,14 @@ public class WingConfigTaskTest {
         Map<String, Object> envelope = (Map<String, Object>) new JsonSlurper().parseText(Files.readString(fixture));
         Map<String, Object> config = (Map<String, Object>) envelope.get("config");
         Map<String, Object> section = (Map<String, Object>) config.get("firebase");
-        section.put("push_enabled", enabled);
+        if (enabled == null) section.remove("push_enabled");
+        else section.put("push_enabled", enabled);
         Map<String, Object> firebase = (Map<String, Object>) new JsonSlurper().parseText((String) section.get("content"));
         if (sender) ((Map<String, Object>) firebase.get("project_info")).put("project_number", "123");
         section.put("content", JsonOutput.toJson(firebase));
         Files.writeString(fixture, JsonOutput.toJson(envelope));
         Files.writeString(directory.resolve("build.gradle"), "\ntasks.named('generate') { messagingCoordinates.set(" +
-            (messaging ? "['com.google.firebase:firebase-messaging:25.1.1']" : "[]") + ") }\n", java.nio.file.StandardOpenOption.APPEND);
+            (messaging ? "['com.google.firebase:firebase-messaging:25.1.3']" : "[]") + ") }\n", java.nio.file.StandardOpenOption.APPEND);
     }
     private String run(Path directory, boolean fails) {
         GradleRunner runner = GradleRunner.create().withProjectDir(directory.toFile()).withPluginClasspath()
@@ -109,20 +117,51 @@ public class WingConfigTaskTest {
         Path directory = prepare("com.test.demo"); push(directory, true, false, true);
         String output = run(directory, true); assertTrue(output.contains("WING-8003")); assertTrue(output.contains("Add implementation"));
     }
-    @Test public void hostMessagingRequiresProductOptIn() throws Exception {
+    @Test public void hostMessagingUsesTheSameBootstrapWithoutEnablingInternalPush() throws Exception {
+        Path directory = prepare("com.test.demo");
+        Path generated = directory.resolve("build/generated");
+        Path bootstrap = generated.resolve("assets/wing/firebase-bootstrap.json");
+        Path keep = generated.resolve("res/raw/wing_firebase_keep.xml");
+        Path manifest = generated.resolve("AndroidManifest.xml");
+        push(directory, true, true, true); run(directory, false);
+        String internalBootstrap = Files.readString(bootstrap);
+        String internalManifest = Files.readString(manifest);
+        assertTrue(Files.readString(keep).contains("gcm_defaultSenderId"));
+        for (Object flag : new Object[] {false, null}) {
+            push(directory, flag, true, true); run(directory, false);
+            assertEquals(internalBootstrap, Files.readString(bootstrap));
+            assertEquals(internalManifest, Files.readString(manifest));
+            assertTrue(Files.readString(keep).contains("gcm_defaultSenderId"));
+            String snapshot = Files.readString(directory.resolve("fixture.json"));
+            assertEquals(snapshot, Files.readString(generated.resolve("assets/wing/config.json")));
+            assertEquals(snapshot, Files.readString(directory.resolve(".wing/snapshot.json")));
+        }
+        push(directory, null, false, true); run(directory, false);
+        assertFalse(Files.exists(bootstrap));
+        assertFalse(Files.exists(keep));
+        assertFalse(Files.readString(manifest).contains("WingFirebaseBootstrapProvider"));
+    }
+    @Test public void hostMessagingRejectsConflictingVersions() throws Exception {
         Path directory = prepare("com.test.demo"); push(directory, false, true, true);
-        String output = run(directory, true); assertTrue(output.contains("WING-8003")); assertTrue(output.contains("false or missing"));
+        Path gradle = directory.resolve("build.gradle");
+        Files.writeString(gradle, Files.readString(gradle).replace("firebase-messaging:25.1.3", "firebase-messaging:24.0.0"));
+        String output = run(directory, true);
+        assertTrue(output.contains("WING-8003")); assertTrue(output.contains("firebase-messaging:25.1.3"));
     }
     @Test public void malformedSwitchIsNotSilentlyEnabled() throws Exception {
         Path directory = prepare("com.test.demo"); push(directory, "true", true, true);
         assertTrue(run(directory, true).contains("push_enabled must be a boolean"));
     }
-    @Test public void enabledPushRequiresSenderIdentity() throws Exception {
-        Path directory = prepare("com.test.demo"); push(directory, true, true, false);
-        String output = run(directory, true); assertTrue(output.contains("WING-8005")); assertTrue(output.contains("Sender ID"));
+    @Test public void allMessagingRequiresSenderIdentity() throws Exception {
+        Path directory = prepare("com.test.demo");
+        for (Object flag : new Object[] {true, false, null}) {
+            push(directory, flag, true, false);
+            String output = run(directory, true);
+            assertTrue(output.contains("WING-8005")); assertTrue(output.contains("Sender ID"));
+        }
     }
     @Test public void backgroundServiceCannotSilentlyRunOutsideFirebaseProcess() throws Exception {
-        Path directory = prepare("com.test.demo"); push(directory, true, true, true);
+        Path directory = prepare("com.test.demo");
         Files.writeString(directory.resolve("AndroidManifest.xml"), """
             <manifest xmlns:android="http://schemas.android.com/apk/res/android"><application>
               <service android:name="com.test.Push" android:process=":push">
@@ -131,6 +170,9 @@ public class WingConfigTaskTest {
             </application></manifest>
             """);
         Files.writeString(directory.resolve("build.gradle"), "\ntasks.named('generate') { hostManifests.from(file('AndroidManifest.xml')) }\n", java.nio.file.StandardOpenOption.APPEND);
-        assertTrue(run(directory, true).contains("application's default process"));
+        for (boolean flag : new boolean[] {true, false}) {
+            push(directory, flag, true, true);
+            assertTrue(run(directory, true).contains("application's default process"));
+        }
     }
 }

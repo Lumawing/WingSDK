@@ -65,6 +65,10 @@ class RevenueLedger(context: Context, private val diagnostic: (WingError) -> Uni
         if (paid.amount.signum() < 0 || paid.usd?.signum() == -1 || paid.usdEcpm?.signum() == -1 || !paid.currency.matches(Regex("[A-Z]{3}"))) {
             diagnostic(WingError(WingErrorCode.REVENUE_DATA_INVALID)); return
         }
+        // An incomplete price can be corrected by a later callback for the same display.
+        if (paid.usd == null || paid.usdEcpm == null) {
+            diagnostic(WingError(WingErrorCode.USD_VALUE_UNAVAILABLE)); return
+        }
         try {
             val db = writableDatabase
             db.beginTransaction()
@@ -73,9 +77,7 @@ class RevenueLedger(context: Context, private val diagnostic: (WingError) -> Uni
                 if (db.insertWithOnConflict("seen", null, ContentValues().apply { put("id", key); put("time", now()) }, SQLiteDatabase.CONFLICT_IGNORE) == -1L) {
                     db.setTransactionSuccessful(); return
                 }
-                val net = if (paid.usd == null || paid.usdEcpm == null) {
-                    diagnostic(WingError(WingErrorCode.USD_VALUE_UNAVAILABLE)); null
-                } else policy.net(paid.usd, paid.usdEcpm).also {
+                val net = policy.net(paid.usd, paid.usdEcpm).also {
                     if (it == null) trace("target=firebase/appsflyer filtered ecpm=${paid.usdEcpm} threshold=${policy.threshold}")
                 }
                 if (net != null && targets.isNotEmpty()) {
@@ -152,7 +154,8 @@ class RevenueLedger(context: Context, private val diagnostic: (WingError) -> Uni
                     diagnostic(WingError(if (delay == null) WingErrorCode.REVENUE_RETRY_EXHAUSTED else WingErrorCode.REVENUE_HANDOFF_FAILED,
                         target, "revenue.preflight", delay != null, "attempt=${attempts + 1} event=${event.reportingId}"))
                     continue
-                } catch (failure: Exception) {
+                } catch (failure: Throwable) {
+                    if (failure !is Exception && failure !is LinkageError) throw failure
                     db.execSQL("UPDATE outbox SET state='uncertain' WHERE id=?", arrayOf(id))
                     diagnostic(WingError(WingErrorCode.REVENUE_HANDOFF_FAILED, target, "revenue.uncertain", details = "event=${event.name} event_id=${event.reportingId} cause=${DebugDiagnostics.exception(failure)}"))
                     continue

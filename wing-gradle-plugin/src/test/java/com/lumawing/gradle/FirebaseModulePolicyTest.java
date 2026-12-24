@@ -16,7 +16,7 @@ public class FirebaseModulePolicyTest {
     }
     @Test public void messagingOptInDoesNotAllowUncoordinatedFirebaseServicesOrLegacyWrappers() {
         var coordinates = List.of("com.google.firebase:firebase-analytics:23.2.0",
-            "com.google.firebase:firebase-messaging:25.1.1", "com.google.firebase:firebase-installations:19.1.2",
+            "com.google.firebase:firebase-messaging:25.1.3", "com.google.firebase:firebase-installations:19.1.2",
             "com.google.firebase:firebase-storage:22.0.0", "com.google.firebase:firebase-auth:24.0.0",
             "com.google.firebase:firebase-messaging-ktx:24.0.0", "example:firebase-auth:1.0");
         assertEquals(coordinates.subList(3, 6), FirebaseModulePolicy.INSTANCE.unsupported(coordinates));

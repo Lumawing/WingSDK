@@ -16,6 +16,7 @@ internal class AdCoordinator(
     private val paid: (PaidImpression) -> Unit,
     private val diagnose: (WingError) -> Unit,
     private val trace: (String) -> Unit,
+    private val onDisplayEnded: () -> Unit = {},
 ) {
     private val main = Handler(Looper.getMainLooper())
     private data class Key(val id: String, val type: WingAdType)
@@ -62,12 +63,17 @@ internal class AdCoordinator(
         slot.disposed = true
         safe { slot.delegate?.close() }; slot.delegate = null
     }
+    fun activityResumed(activity: Activity) {
+        active?.takeIf { it.owner.get() === activity }?.hostResumed()
+    }
     fun activityDestroyed(activity: Activity) {
         slots.values.toList().forEach { slot ->
             slot.waiters.toList().filter { it.owner.get() === activity }.forEach { it.finish(error(WingErrorCode.AD_REQUEST_CANCELED)) }
             if (slot.placement.type == WingAdType.APP_OPEN && slot.loadOwner?.get() === activity && active?.slot !== slot) dispose(slot)
         }
         handles.toList().filter { it.displayOwner?.get() === activity }.forEach { it.close() }
+        active?.takeIf { it.slot.placement.type == WingAdType.APP_OPEN && it.owner.get() === activity }
+            ?.abort(error(WingErrorCode.AD_REQUEST_CANCELED, "owner_destroyed"))
     }
     fun shutdown() {
         stopped = true
@@ -102,7 +108,14 @@ internal class AdCoordinator(
                     }
                     override fun onError(error: WingError) = dispatch {
                         if (disposed || delegate !== ad) return@dispatch
-                        if (placement.type == WingAdType.APP_OPEN) { started = false; dispose(this@Slot) }
+                        if (placement.type == WingAdType.APP_OPEN) {
+                            val display = active
+                            if (display?.slot === this@Slot) {
+                                display.abort(error)
+                                return@dispatch
+                            }
+                            started = false; dispose(this@Slot)
+                        }
                         trace("stage=ad.cache type=${placement.type.wireName} placement_ref=${DebugDiagnostics.reference(placement.id)} event=failed code=${error.code}")
                         // The cache owns this failure; notifying each waiter must not log it again.
                         diagnose(error); complete(error, reportError = false)
@@ -189,6 +202,7 @@ internal class AdCoordinator(
             try {
                 chosen = resolve()
                 if (activity.isFinishing || activity.isDestroyed || !activity.hasWindowFocus()) fail(WingErrorCode.ACTIVITY_INVALID, "ads")
+                active?.recoverIfSafe(activity)
                 if (showing) fail(WingErrorCode.AD_ALREADY_SHOWING, "ads")
                 if (type == WingAdType.APP_OPEN && container != null) validateContainer(activity, container)
                 val slot = slots[Key(chosen.id, chosen.type)]
@@ -199,7 +213,7 @@ internal class AdCoordinator(
                 if (slot == null) fail(WingErrorCode.AD_NOT_READY, "ads")
                 if (!slot.ready()) fail(WingErrorCode.AD_NOT_READY, "ads")
                 bound = chosen; displayOwner = WeakReference(activity)
-                session = Session(slot, listener).also { active = it; sessions.add(it) }
+                session = Session(slot, activity, listener).also { active = it; sessions.add(it) }
                 trace("stage=ad.show type=${type.wireName} placement_ref=${DebugDiagnostics.reference(chosen.id)}")
                 slot.delegate!!.show(activity, container, session.providerListener())
             } catch (e: WingFailure) { session?.abort(e.wingError) ?: deliver(listener, contextual(e.wingError, "show", chosen)) }
@@ -221,7 +235,8 @@ internal class AdCoordinator(
             container.alpha <= 0 || !container.getGlobalVisibleRect(visible) || area <= 0 ||
             visible.width().toLong() * visible.height() * 4 < area * 3) fail(WingErrorCode.AD_CONTAINER_INVALID, "ads", "container")
     }
-    private inner class Session(val slot: Slot, private var listener: WingAdListener?) : WingAdListener {
+    private inner class Session(val slot: Slot, activity: Activity, private var listener: WingAdListener?) : WingAdListener {
+        val owner = WeakReference(activity)
         private var revenue: AdRevenueCallbacks.Display? = null
         fun providerListener(): WingAdListener {
             val subscriber = listener as? WingAdRevenueListener ?: return this
@@ -235,11 +250,41 @@ internal class AdCoordinator(
         private var shown = false
         private var rewarded = false
         private val expire = Runnable { release() }
-        override fun onShown() = dispatch { if (!stopped && !ended && !shown) { shown = true; trace("stage=ad.callback type=${slot.placement.type.wireName} event=shown"); listener?.let { safe { it.onShown() } } } }
-        override fun onClicked() = dispatch { if (!stopped && !ended) listener?.let { safe { it.onClicked() } } }
+        // A timer alone cannot prove that a network's fullscreen Activity has finished.
+        private var overdue = false
+        private val watchdog = Runnable { overdue = true; recoverIfSafe() }
+        private val focusCheck = Runnable { recoverIfSafe() }
+        init { main.postDelayed(watchdog, 30_000) }
+        private fun progress() {
+            if (ended) return
+            overdue = false
+            main.removeCallbacks(watchdog)
+            main.postDelayed(watchdog, 300_000)
+        }
+        fun hostResumed() {
+            if (!overdue) return
+            main.removeCallbacks(focusCheck)
+            main.postDelayed(focusCheck, 1_000)
+        }
+        fun recoverIfSafe(requester: Activity? = null) {
+            if (!overdue || stopped || ended || active !== this) return
+            val host = owner.get()
+            val returned = if (host == null || host.isDestroyed || host.isFinishing) requester else host
+            if (returned?.hasWindowFocus() == true) abort(error(WingErrorCode.AD_SHOW_FAILED, "display_timeout", true))
+        }
+        override fun onShown() = dispatch {
+            if (stopped || ended || shown) return@dispatch
+            shown = true; progress()
+            trace("stage=ad.callback type=${slot.placement.type.wireName} event=shown")
+            listener?.let { safe { it.onShown() } }
+        }
+        override fun onClicked() = dispatch {
+            if (!stopped && !ended) { progress(); listener?.let { safe { it.onClicked() } } }
+        }
         override fun onReward() = dispatch {
             if (!stopped && !failed && !rewarded && slot.placement.type == WingAdType.REWARDED) {
-                rewarded = true; trace("stage=ad.callback type=${slot.placement.type.wireName} event=reward"); listener?.let { safe { it.onReward() } }
+                rewarded = true; progress()
+                trace("stage=ad.callback type=${slot.placement.type.wireName} event=reward"); listener?.let { safe { it.onReward() } }
                 if (ended) release()
             }
         }
@@ -261,9 +306,11 @@ internal class AdCoordinator(
         }
         private fun finish() {
             ended = true
+            main.removeCallbacks(watchdog); main.removeCallbacks(focusCheck)
             revenue?.finish(); revenue = null
             if (active === this) active = null
             if (slot.retired || slot.placement.type == WingAdType.APP_OPEN) dispose(slot)
+            onDisplayEnded()
         }
         fun release() { listener = null; main.removeCallbacks(expire); sessions.remove(this) }
     }

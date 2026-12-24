@@ -1,5 +1,40 @@
 # WingSDK 验证记录
 
+## 1.3.2-rc.4 稳定性验证
+
+- 本地候选包，未上传 Maven 或改动稳定版索引。证据见 `build/reports/deps-1.3.2-rc.4/verification.json`。
+- 288 项工程单测、40 项发布脚本测试、6 项独立 AAR 测试通过。单独检查了缓存读取线程、限流等待、初始化重入、广告回调丢失和收益异常。首次运行旧测试时，模拟时钟一步越过网络截止时间。调整为逐段推进后验证 429 的 60 秒窗口和前台定时刷新。
+- 9 组独立接入工程和 5 组工具链共构建 31 个 APK。普通、内部推送及宿主自接 FCM 的混淆 Release 均通过，三个变体的合并 Manifest 及第三方依赖逐一匹配 rc.3。额外工具链组合只验证 Debug。公开 API 签名不变。
+- Demo Debug 和混淆 Release 构建成功。Lint 共 0 错误、7 警告。R8 保留 AppsFlyer 6.18.3 的 Companion 警告，未报告缺失类。Demo Debug 未打入测试探针或 FCM。签名、16 KB 对齐和 17 个 arm64 库检查通过。
+- G1017 真机覆盖安装。在冷启动和前后台切换中观察到归因成功回调，页面显示自然量。刷新连续两次超时后自动恢复，三个模块各初始化一次。激励展示、发奖和关闭各一次。两平台提交相同事件 ID 和 0.00013553 美元，AF 请求收到回执。本地累计由 0.00048152 变为 0.00061705 美元，队列无待发事件。
+- 独立 AAR 使用 G1017 渠道规则，在本地模拟 Google、快手、Mintegral、自然量及渠道切换。32 笔输入中有 6 次累计触发，两端记录一致。模拟数据未发往第三方。
+- 插屏未就绪，后续日志含无填充和竞价超时。开屏返回无填充，包含地区不支持。未验到这两种广告的真实播放、真实累计跨阈值、两平台后台到账、实际推送送达及新安装延迟深链。
+
+## 1.3.2-rc.3 第三方 SDK 升级验证
+
+- 259 项 SDK 与插件测试、40 项脚本测试通过。对比 1.3.1 和 rc.2，`wingsdk` 与 `wing-api` 的 36 个类公开签名一致。TopOn 新旧错误码、MAX 及 BIGO 适配器调用、无支付依赖时的 TikTok 回退均已覆盖。
+- 使用独立工程的两个渠道验证普通接入、内部推送和外部 FCM。Java / Groovy 三种模式的 Debug、混淆 Release 通过，Kotlin / Kotlin DSL 外部 FCM 的 Debug 通过。使用 JDK 17、Gradle 8.11.1、AGP 8.10.1、compileSdk 35、minSdk 24，宿主 targetSdk 保持 34。
+- 两种推送模式的依赖和合并清单一致，各核对 47 个目标坐标。普通模式核对 46 个，无 Messaging、提前初始化组件及其配置。三种模式的两个 Debug 渠道相比 rc.2 均无权限变化。
+- Lint 发现 Firebase 适配器独立缺少权限声明，已在其清单中声明宿主原有的联网、网络状态和唤醒锁权限。最终 Maven 包重新构建了上述 8 个 Debug APK，核对了 Firebase AAR 的 SHA-256、依赖和 Debug / Release 合并清单。与修正前的三份混淆构建相比，库字节码、混淆规则和合并后的清单内容一致，未重跑最后一轮 R8。
+- 三个适配器、Wing 入口和示例应用 Lint 共 0 错误、7 条警告。R8 无缺失类，保留 AppsFlyer 的 Companion 元数据警告。为保持初始化回调，继续使用 TopOn 已标记弃用的带监听重载。
+- G1017 普通 Demo 签名、16 KB ZIP 对齐和 17 个 arm64 动态库的加载段对齐检查通过。确认存在 TopOn 和 MAX 的 BIGO 适配器，未打入 FCM 或 Google Play Billing 实现。
+- 证据见 `build/reports/deps-1.3.2-rc.3/verification.json` 及同目录的 `resolved-versions.csv`。本轮未复验真实广告填充与收益、归因及平台到账、后台推送收件或宿主内购。候选版未发布。
+
+## 1.3.2-rc.2 同项目 FCM 兼容与 BIGO Ads 本地验证
+
+- 本地 Maven 候选包通过 254 项 SDK 与插件测试、40 项脚本测试和产品配置泄漏扫描。测试使用 WingSDK 内部的独立消费工程，未改动 CP 工程或线上配置。
+- 普通接入、内部推送、外部 FCM 分别构建了两个渠道的 Debug 和一个混淆 Release，均通过。两个 FCM 工程同时开启资源缩减，均只有一个 Wing 启动组件并保留宿主消息 Service。普通工程没有 Messaging 依赖、启动组件或启动配置。原始产品配置在三种模式下均未改写。
+- 对比留存的 1.3.1 和本候选版，普通、内部推送工程的两个 Debug 变体均只新增 BIGO 的两个适配器和一个底层 SDK。合并清单只新增 BIGO 的 10 个 Activity 和一个 Provider，权限无变化。对比已含 BIGO 的 rc.1，以上工程的第三方依赖及清单声明均一致。
+- 验证了缺失开关、移除 FCM 后清理旧输出、内部推送缺依赖、版本冲突、消息进程异常及缓存 Sender ID 变化。后续交付检查会比对内部与外部 FCM 的第三方依赖及各变体清单。
+- 证据见 `build/reports/bigo-fcm-1.3.2-rc.2/verification.json`。本轮未复验真机后台收件、BIGO 两条链路的真实填充与收益回调，也未执行完整正式发布流程。
+
+## 1.3.2-rc.1 BIGO Ads 本地候选验证
+
+- 独立 Java 工程使用解压后的候选 Maven 包，Debug 与混淆 Release 构建通过。对比同次解析的线上 1.3.1，仅新增两套适配器及一份 BIGO SDK。两版权限相同，新版合入 BIGO 的非导出 Provider 和广告 Activity。两版 Unity Ads 的传递依赖 Ad Quality 本次均解析为 9.13.0，历史 1.3.1 报告为 9.12.1。
+- TopOn 和插件测试通过。检查两套适配器对 BIGO 及各自聚合 SDK 的类、方法和字段引用。移除 MAX 的 BIGO 适配器后，独立工程按预期报告 WING-8003。
+- APK Analyzer 确认 Demo Debug 与独立工程混淆 Release 均保留 TopOn 激励、插屏、开屏入口，MAX 适配器及 BIGO SDK 入口。R8 未报告缺失类，保留既有 TaurusX、AppsFlyer 元数据警告。证据位于 `build/reports/bigo-1.3.2-rc.1/`。
+- 未发布。仍需分别在 TopOn 直连和 MAX 桥接下验证真实 BIGO 广告填充、展示及收益回调。
+
 ## 2026-11-26 1.3.1 正式包准备
 
 用户在获知下方候选版真机结果及未验证范围后明确要求准备正式包。正式制品继续执行完整构建门禁，采用保留运行限制的授权发布模式；不将插屏/开屏无填充改记为成功。构建报告和授权分别保存在 `build/distributions/WingSDK-1.3.1-verification.json` 与 `build/reports/delivery/public-beta-acceptance.json`，仅报告存在且与最终源码及制品一致时有效。
@@ -262,6 +297,7 @@ Robolectric 使用 Android 28 沙箱和原生 SQLite。上述模拟供应商不�
 | TopOn util | 1.1.5，由 Core 传递引入并校验 |
 | AdMob | 25.4.0，TopOn adapter 25.4.0.1.1，MAX adapter 25.4.0.0 |
 | AppLovin | 13.6.3，TopOn adapter 13.6.3.1.0 |
+| BIGO Ads（1.3.2-rc.1 起） | 6.2.0，TopOn adapter 6.2.0.1.0，MAX adapter 6.2.0.0 |
 | Kwai | 1.2.26，TopOn adapter 1.2.26.1.0 |
 | Mintegral | 17.1.71，TopOn adapter 17.1.71.1.0，MAX adapter 17.1.71.0 |
 | Pangle | 8.1.0.3，TopOn adapter 8.1.0.3.1.0，MAX adapter 8.1.0.3.0 |

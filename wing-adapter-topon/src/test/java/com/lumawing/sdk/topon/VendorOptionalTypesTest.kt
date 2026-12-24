@@ -11,21 +11,43 @@ import java.net.JarURLConnection
 
 /** Re-audit these assumptions before changing the pinned vendor versions. */
 class VendorOptionalTypesTest {
-    private fun read(name: String): ClassNode {
-        val input = javaClass.classLoader!!.getResourceAsStream("$name.class")!!
-        return input.use { ClassNode().also { node -> ClassReader(it).accept(node, 0) } }
+    @Test fun onlyTikTokV8CallersReferenceOptionalBillingApis() {
+        val path = "com/tiktok/iap/billing/client/"
+        val connection = javaClass.classLoader!!.getResource(path + "TTBillingFactory.class")!!
+            .openConnection() as JarURLConnection
+        connection.useCaches = false
+        val callers = connection.jarFile.use { jar ->
+            jar.entries().asSequence().filter { it.name.endsWith(".class") }.filter { entry ->
+                val bytes = jar.getInputStream(entry).use { it.readBytes() }
+                "com/android/billingclient/api/" in String(bytes, Charsets.ISO_8859_1)
+            }.map { it.name.removeSuffix(".class") }.toSet()
+        }
+        val expected = setOf("V8BillingProxy", "V8BillingProxy\$1", "V8BillingProxy\$2",
+            "V8BillingProxy\$3", "V8BillingProxy\$5", "V8BillingProxy\$6", "V8ProductDetailCompat")
+        assertEquals("Review TikTok's fallback and consumer rules", expected.map { path + it }.toSet(), callers)
     }
 
     @Test fun pangleMissingTypesAreOnlyInvisibleAnnotations() {
-        val model = read("com/bytedance/sdk/openadsdk/core/model/mq")
-        val settings = read("com/bytedance/sdk/openadsdk/core/settings/ku")
         val render = "Lcom/bytedance/sdk/openadsdk/core/model/NetExtParams\$RenderType;"
         val source = "Lcom/bytedance/sdk/openadsdk/core/settings/TTSdkSettings\$FETCH_REQUEST_SOURCE;"
-        assertTrue(model.fields.any { f -> f.desc == "I" && f.invisibleAnnotations.orEmpty().any { it.desc == render } })
-        assertTrue(settings.methods.any { m ->
+        // Pangle obfuscates the owners differently on each release. Inspect every referencing class.
+        val url = requireNotNull(javaClass.classLoader!!.getResource("com/bytedance/sdk/openadsdk/api/init/PAGSdk.class"))
+        val connection = url.openConnection() as JarURLConnection
+        connection.useCaches = false
+        val owners = connection.jarFile.use { jar ->
+            jar.entries().asSequence().filter { it.name.endsWith(".class") }.mapNotNull { entry ->
+                val bytes = jar.getInputStream(entry).use { it.readBytes() }
+                val text = String(bytes, Charsets.ISO_8859_1)
+                if ("NetExtParams\$RenderType" in text || "TTSdkSettings\$FETCH_REQUEST_SOURCE" in text)
+                    ClassNode().also { ClassReader(bytes).accept(it, 0) }
+                else null
+            }.toList()
+        }
+        assertTrue(owners.flatMap { it.fields }.any { f -> f.desc == "I" && f.invisibleAnnotations.orEmpty().any { it.desc == render } })
+        assertTrue(owners.flatMap { it.methods }.any { m ->
             m.invisibleParameterAnnotations?.any { list -> list.orEmpty().any { it.desc == source } } == true
         })
-        for (node in listOf(model, settings)) {
+        for (node in owners) {
             for (method in node.methods) {
                 for (insn in method.instructions) {
                     val reference = when (insn) {
