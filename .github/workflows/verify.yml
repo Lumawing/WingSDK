@@ -26,6 +26,9 @@ jobs:
           java-version: '17'
       - run: echo "WING_TEST_JAVA_17=$JAVA_HOME" >> "$GITHUB_ENV"
       - uses: android-actions/setup-android@v3
+        with:
+          # The default package list also requests the retired "tools" package.
+          packages: 'platform-tools'
       - run: sdkmanager 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0'
       - uses: gradle/actions/setup-gradle@v4
         with:
