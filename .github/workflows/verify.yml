@@ -12,7 +12,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -35,7 +35,11 @@ jobs:
           gradle-version: '8.13'
       - run: echo "WING_TEST_GRADLE_8_13=$(command -v gradle)" >> "$GITHUB_ENV"
       - run: python3 -m unittest discover -s scripts/tests
-      - run: python3 scripts/verify_delivery.py --fixture --strict-release
+      - name: Verify SDK and independent Android consumers
+        # Multiple R8 builds share a Gradle daemon during strict verification.
+        env:
+          JAVA_TOOL_OPTIONS: '-Dorg.gradle.jvmargs="-Xmx6g -Dfile.encoding=UTF-8 -XX:ReservedCodeCacheSize=1024m" -Dorg.gradle.workers.max=4'
+        run: python3 scripts/verify_delivery.py --fixture --strict-release
       - uses: actions/upload-artifact@v4
         if: always()
         with:
