@@ -66,19 +66,25 @@ internal class AdCoordinator(
     fun activityResumed(activity: Activity) {
         active?.takeIf { it.owner.get() === activity }?.hostResumed()
     }
+    private fun snapshotHandles(): List<Handle> {
+        // A weak key may vanish after a size check. Iterate live keys before close() mutates the set.
+        val snapshot = ArrayList<Handle>()
+        for (handle in handles) snapshot.add(handle)
+        return snapshot
+    }
     fun activityDestroyed(activity: Activity) {
         slots.values.toList().forEach { slot ->
             slot.waiters.toList().filter { it.owner.get() === activity }.forEach { it.finish(error(WingErrorCode.AD_REQUEST_CANCELED)) }
             if (slot.placement.type == WingAdType.APP_OPEN && slot.loadOwner?.get() === activity && active?.slot !== slot) dispose(slot)
         }
-        handles.toList().filter { it.displayOwner?.get() === activity }.forEach { it.close() }
+        snapshotHandles().filter { it.displayOwner?.get() === activity }.forEach { it.close() }
         active?.takeIf { it.slot.placement.type == WingAdType.APP_OPEN && it.owner.get() === activity }
             ?.abort(error(WingErrorCode.AD_REQUEST_CANCELED, "owner_destroyed"))
     }
     fun shutdown() {
         stopped = true
         revenueCallbacks?.close(); revenueCallbacks = null
-        handles.toList().forEach { it.close() }
+        snapshotHandles().forEach { it.close() }
         sessions.toList().forEach { it.release() }; active = null
         slots.values.toList().forEach(::dispose)
         main.removeCallbacksAndMessages(null)

@@ -37,6 +37,44 @@ class AdCoordinatorTest {
     private fun filled(type: WingAdType = WingAdType.REWARDED): WingAd = handle(type).also {
         it.load(activity, Events()); vendor.ads.last().fill()
     }
+    private fun simulateLastHandleCollected() {
+        // WeakHashMap can report one entry while its iterator already sees no live key.
+        val stale = object : AbstractSet<WingAd>() {
+            override val size = 1
+            override fun iterator() = emptyList<WingAd>().iterator()
+        }
+        AdCoordinator::class.java.getDeclaredField("handles").apply {
+            isAccessible = true
+            set(coordinator, stale)
+        }
+    }
+    @Test fun activityCleanupToleratesCollectedLastHandle() {
+        simulateLastHandleCollected()
+        coordinator.activityDestroyed(activity)
+    }
+    @Test fun shutdownToleratesCollectedLastHandleAndDisposesCache() {
+        coordinator.preload(activity)
+        simulateLastHandleCollected()
+        coordinator.shutdown()
+        assertEquals(listOf(1, 1), vendor.ads.map { it.closes })
+    }
+    @Test fun cleanupClosesOnlyHandlesDisplayedByDestroyedActivity() {
+        val other = Robolectric.buildActivity(FocusedActivity::class.java).create().get()
+        val ads = List(3) { index ->
+            val ad = filled(WingAdType.INTERSTITIAL)
+            ad.show(if (index == 1) other else activity, Events())
+            vendor.ads.single().showListener!!.onClosed()
+            ad
+        }
+        coordinator.activityDestroyed(activity)
+        vendor.ads.single().fill()
+        assertEquals(WingErrorCode.AD_REQUEST_CANCELED, ads[0].getAvailability().error?.error)
+        assertTrue(ads[1].getAvailability().ready)
+        assertEquals(WingErrorCode.AD_REQUEST_CANCELED, ads[2].getAvailability().error?.error)
+        assertEquals(0, vendor.ads.single().closes)
+        coordinator.shutdown()
+        assertEquals(1, vendor.ads.single().closes)
+    }
     @Test fun directShowValidationReportsTheAttemptedTypeAndPlacementBeforeBinding() {
         for (placement in config.placements) {
             var callback: WingError? = null
